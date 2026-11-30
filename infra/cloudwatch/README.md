@@ -8,6 +8,7 @@
 |---|---|---|
 | `ea-sys/docker` | `/var/lib/docker/containers/*/*-json.log` | stdout/stderr of blue, green and the worker **except** pino info/debug lines (already in `ea-sys/app`): warnings, errors, crash traces, OOM and boot failures. Each line carries `attrs.ea_sys_service` = `blue` / `green` / `worker` (compose label); an `include` filter on that label keeps MediaMTX out (it has `ea-sys/mediamtx`). `publish_multi_logs` gives each container file its own stream: without it the agent follows only the most recently written file under a wildcard, and MediaMTX's chatter during a webinar would hide a crashing slot. |
 | `ea-sys/nginx-error` | `/var/log/nginx/error.log` | 502s, upstream refusals, TLS and config errors |
+| `ea-sys/nginx-timing` | `/var/log/nginx/ea-sys-timing.log` | One line per request with how long it took (since Nov 30, 2026); see "How long did a request take" below |
 
 When the app is down, run **`npm run prod:diagnose`** from a laptop (§"App not loading" below). When it is up, the `/logs` viewer reads these groups as "CloudWatch: containers / app log / nginx errors".
 
@@ -337,6 +338,43 @@ sudo systemctl disable amazon-cloudwatch-agent
 Re-enable: `sudo systemctl enable --now amazon-cloudwatch-agent`.
 
 ---
+
+## How long did a request take (Nov 30, 2026)
+
+Until this group existed nothing on the server recorded how long a request took, so "the dashboard took 3 seconds this morning" could not be looked up. nginx now writes one line per request to `/var/log/nginx/ea-sys-timing.log` (the block is in `deploy/nginx.conf`), and the agent ships it as `ea-sys/nginx-timing`, kept 30 days.
+
+```
+2026-11-30T09:05:13+00:00 200 GET /dashboard rt=0.212 urt=0.208 bytes=61988 ip=203.0.113.7
+```
+
+- `rt` is the whole request in seconds, from the first byte nginx read to the last byte it sent. A slow connection on the person's side makes it longer.
+- `urt` is the app's part. `-` means nginx answered by itself (a redirect, a refusal). `rt` high with `urt` low is the network or the person's connection; both high is the app or the database.
+- Not logged: `/_next/`, `/uploads/`, `/stream/`, `/pdfjs/`, the favicon and `/api/health`.
+- The path has no query string, and a secret link's token is written as `<token>`. Ids are kept.
+- A long-lived request (the assistant's `/api/mcp` stream, a large upload or export) is slow by nature: read it as such.
+
+The slowest requests, last 24 hours (CloudWatch, Logs Insights, group `ea-sys/nginx-timing`):
+
+```
+parse @message "* * * * rt=* urt=* bytes=* ip=*" as at, status, method, path, rt, urt, bytes, ip
+| filter rt >= 1
+| sort rt desc
+| limit 50
+```
+
+Which pages are slow as a rule (the median, the 95th percentile and the worst, per path):
+
+```
+parse @message "* * * * rt=* urt=* bytes=* ip=*" as at, status, method, path, rt, urt, bytes, ip
+| stats count(*) as requests, pct(rt, 50) as median, pct(rt, 95) as p95, max(rt) as worst by method, path
+| filter requests >= 5
+| sort p95 desc
+| limit 40
+```
+
+One person's slow morning: add `| filter ip = "..."` after the `parse` line, or `| filter path like "/dashboard"`.
+
+To roll it out on a server: `sudo bash deploy/apply-nginx-timing.sh` (once, for the nginx block), then `bash infra/cloudwatch/setup.sh` (for the agent).
 
 ## App not loading: diagnose in minutes
 

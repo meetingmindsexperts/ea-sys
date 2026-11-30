@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Every request's time is recorded (November 30, 2026)
+
+Owner: "we need to work on strengthening the system", and of four places to start chose "see problems first". The trigger was a dashboard that "sometimes takes 3 seconds": its five queries take under 10 ms on production, the server's CPU averaged 5%, cold pages and the JavaScript tested fast, and the 3 seconds could not be found, because nothing on the server recorded how long a request took.
+
+- nginx writes a second access log, one line per request: status, method, path, the whole request's time (`rt`) and the app's part (`urt`). The block is in `deploy/nginx.conf`; `deploy/NGINX.md` has the entry.
+- Left out: files, video segments, the health check. Never written: the query string, and the token of a secret link (the six public links that carry one in the path, and any path segment of 32 characters or more).
+- The CloudWatch agent ships it as `ea-sys/nginx-timing`, kept 30 days. `infra/cloudwatch/README.md` has the two queries: the slowest requests, and the median and 95th percentile per page.
+- Two steps on the server are the owner's, after the deploy: `sudo bash deploy/apply-nginx-timing.sh` (keeps the old file, runs `nginx -t`, restores on a refusal; tested here against a copy of the config with stand-in nginx commands: apply, run twice, refusal, a file with no server block) and `bash infra/cloudwatch/setup.sh`.
+- Not tested here: the nginx syntax itself (no nginx on this machine; the script's `nginx -t` on the server is that test), and the two queries against real lines.
+
+Measured the same day and recorded for what comes next: a database round trip from the web container takes 21 to 31 ms (the health report), and one dashboard load makes about 50 of them; the only slow queries in production's statistics are the Contacts page's searches (300 to 600 ms each, up to five at once, on a pool of five connections); rate limits live in each server's memory and reset on every deploy.
+
 ### Settings: a webinar's video source is shown, greyed out (November 30, 2026)
 
 Owner: "check why video source is not visible here, it should be visible and greyed out since we cannot edit it". It was never shown on Settings: the source ("Our Zoom webinar" or "A partner streams from their own platform") is chosen on the new-event form and after that could be read only from the Webinar Console's cards. The General tab's "Type and status" section now shows it for a webinar, disabled, with "This cannot be changed after the webinar is created." It reads `settings.webinar.source` through `readWebinarSettings` (the page is a client component, and `video-source.ts` imports the database). Nothing saves it: the field is not part of the form's data. Checked in the browser on a Zoom webinar, a partner webinar and a conference (not shown). The user guide's partner stream steps say where to look.

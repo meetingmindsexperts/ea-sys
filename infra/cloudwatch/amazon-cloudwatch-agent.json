@@ -84,6 +84,14 @@
             "retention_in_days": 30,
             "timestamp_format": "%Y/%m/%d %H:%M:%S",
             "timezone": "UTC"
+          },
+          {
+            "file_path": "/var/log/nginx/ea-sys-timing.log",
+            "log_group_name": "ea-sys/nginx-timing",
+            "log_stream_name": "mumbai-{instance_id}",
+            "retention_in_days": 30,
+            "timestamp_format": "%Y-%m-%dT%H:%M:%S",
+            "timezone": "UTC"
           }
         ]
       }

@@ -33,6 +33,19 @@ Run the drift check after any Certbot run too. Exit codes: 0 identical, 1 drift,
 
 ## History
 
+- **30 Nov 2026: request timing.** A second access log, `/var/log/nginx/ea-sys-timing.log`,
+  with one line per request and how long it took (`rt` whole request, `urt` the
+  app's part). Nothing recorded this before, so a slow page could not be looked
+  up afterwards. The stock `access.log` is unchanged: two `access_log` lines at
+  the same level both apply. Files, video segments and the health check are
+  left out, the query string is never written and a secret link's token is
+  written as `<token>`. The CloudWatch agent ships it as `ea-sys/nginx-timing`
+  (queries in `infra/cloudwatch/README.md`); the stock logrotate rule for
+  `/var/log/nginx/*.log` rotates it. **This one went repo first**: the block was
+  written here and put on the box by `deploy/apply-nginx-timing.sh`, which keeps
+  the old file, runs `nginx -t` and restores it on a refusal. Delete that script
+  once `npm run nginx:drift` says identical. To undo: remove the block from
+  "Request timing" to the `access_log` line, `nginx -t`, reload.
 - **23 Nov 2026: HTTP/2 on, and the per-address limit raised from 100 to 300.**
   The site served HTTP/1.1, where a browser makes six requests at a time; a
   dashboard page needs about 30 script files and 8 to 10 API calls, and from a
