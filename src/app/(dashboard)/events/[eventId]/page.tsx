@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { principalFromSession } from "@/lib/permissions/require-permission";
 import { can } from "@/lib/permissions/can";
-import Link from "next/link";
+import { HoverLink } from "@/components/hover-link";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { apiLogger } from "@/lib/logger";
@@ -315,7 +315,7 @@ export default async function EventPage({ params }: EventPageProps) {
       {!isRestricted && (
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {stats.map((s) => (
-          <Link key={s.title} href={s.href} className="group block">
+          <HoverLink key={s.title} href={s.href} className="group block">
             <Card className="transition-all duration-200 hover:shadow-[0_4px_12px_rgba(0,0,0,0.1),0_12px_32px_rgba(0,0,0,0.06)] hover:-translate-y-1 hover:border-primary/50 cursor-pointer">
               <CardContent className="p-5">
                 <div className="flex items-center justify-between mb-4">
@@ -336,7 +336,7 @@ export default async function EventPage({ params }: EventPageProps) {
                 </div>
               </CardContent>
             </Card>
-          </Link>
+          </HoverLink>
         ))}
       </div>
       )}
@@ -347,7 +347,7 @@ export default async function EventPage({ params }: EventPageProps) {
         <SectionHeading title="Quick actions" className="mb-3" />
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           {quickActions.map((action) => (
-            <Link key={action.title} href={action.href} className="group block">
+            <HoverLink key={action.title} href={action.href} className="group block">
               <Card className="transition-all duration-200 hover:shadow-[0_4px_12px_rgba(0,0,0,0.1),0_12px_32px_rgba(0,0,0,0.06)] hover:-translate-y-1 hover:border-primary/50 cursor-pointer h-full relative">
                 {action.attention && (
                   <span className="absolute top-3 right-3 w-2 h-2 rounded-full bg-amber-400" />
@@ -364,7 +364,7 @@ export default async function EventPage({ params }: EventPageProps) {
                   <p className="text-sm text-muted-foreground">{action.description}</p>
                 </CardContent>
               </Card>
-            </Link>
+            </HoverLink>
           ))}
           {/* Discovery card — surfaces the advanced tools that ship with every
               event so organizers know they're available. Not a single link;
@@ -385,13 +385,13 @@ export default async function EventPage({ params }: EventPageProps) {
                   { label: "Certificates", href: `/events/${eventId}/certificates` },
                   { label: "Sponsors", href: `/events/${eventId}/sponsors` },
                 ].map((t) => (
-                  <Link
+                  <HoverLink
                     key={t.label}
                     href={t.href}
                     className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary hover:text-primary"
                   >
                     {t.label}
-                  </Link>
+                  </HoverLink>
                 ))}
                 <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground/70">
                   + more
@@ -431,12 +431,12 @@ export default async function EventPage({ params }: EventPageProps) {
                       </div>
                       <h3 className="text-base font-semibold">Registrations by Tier</h3>
                     </div>
-                    <Link
+                    <HoverLink
                       href={`/events/${eventId}/registrations`}
                       className="text-xs text-primary font-medium flex items-center gap-0.5 hover:underline"
                     >
                       View all <ArrowRight className="h-3 w-3" />
-                    </Link>
+                    </HoverLink>
                   </div>
                   <div className="space-y-2.5">
                     {(() => {
@@ -473,7 +473,7 @@ export default async function EventPage({ params }: EventPageProps) {
                 width of the Registration Link + Registrations-by-Tier cards
                 above (not full-width). */}
             {canFinance && hasInvoices && (
-              <Link href={`/events/${eventId}/invoices`} className="group block">
+              <HoverLink href={`/events/${eventId}/invoices`} className="group block">
                 <Card className="border-emerald-300 bg-emerald-50 transition-all duration-200 hover:border-emerald-500 hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] dark:border-emerald-800 dark:bg-emerald-950/30">
                   <CardContent className="flex items-center gap-4 p-5">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300">
@@ -490,10 +490,10 @@ export default async function EventPage({ params }: EventPageProps) {
                     </span>
                   </CardContent>
                 </Card>
-              </Link>
+              </HoverLink>
             )}
             {/* Conference Launch Readiness */}
-            <Link href={`/events/${eventId}/readiness`} className="group block">
+            <HoverLink href={`/events/${eventId}/readiness`} className="group block">
               <Card className="border-primary/30 bg-primary/5 transition-all duration-200 hover:border-primary/60 hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)]">
                 <CardContent className="flex items-center gap-4 p-4">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -510,7 +510,7 @@ export default async function EventPage({ params }: EventPageProps) {
                   </span>
                 </CardContent>
               </Card>
-            </Link>
+            </HoverLink>
           </div>
           <Card>
             <CardContent className="p-5">

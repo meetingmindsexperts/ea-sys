@@ -4,7 +4,7 @@ import { useState } from "react";
 import { signOut } from "next-auth/react";
 import { useSession } from "next-auth/react";
 import { usePathname, useRouter } from "next/navigation";
-import Link from "next/link";
+import { HoverLink } from "@/components/hover-link";
 import {
   LogOut,
   User,
@@ -276,13 +276,13 @@ export function Header() {
             {currentSubPage && (
               <div className="hidden items-center gap-2 text-muted-foreground md:flex">
                 <ChevronRight className="h-4 w-4" />
-                <Link
+                <HoverLink
                   href={`/events/${eventId}`}
                   className="hover:text-foreground flex items-center gap-1"
                 >
                   <LayoutDashboard className="h-4 w-4" />
                   Overview
-                </Link>
+                </HoverLink>
                 <ChevronRight className="h-4 w-4" />
                 <span className="text-foreground capitalize">
                   {currentSubPage.split("/")[0].replace(/-/g, " ")}
@@ -391,28 +391,28 @@ export function Header() {
             */}
             {isTeamRole(session?.user?.role) && (
               <DropdownMenuItem asChild>
-                <Link href="/profile" className="flex items-center">
+                <HoverLink href="/profile" className="flex items-center">
                   <User className="mr-2 h-4 w-4" />
                   Profile
-                </Link>
+                </HoverLink>
               </DropdownMenuItem>
             )}
             {/* Everyone: the events this person is registered for and the
                 certificates sent to them. Staff register for events too, and
                 the page says so plainly when there are none. */}
             <DropdownMenuItem asChild>
-              <Link href="/my-account" className="flex items-center">
+              <HoverLink href="/my-account" className="flex items-center">
                 <Ticket className="mr-2 h-4 w-4" />
                 My events
-              </Link>
+              </HoverLink>
             </DropdownMenuItem>
             {/* Everyone's own details (Nov 9, 2026): the registration form's
                 questions on the account, and marketing consent. */}
             <DropdownMenuItem asChild>
-              <Link href="/my-account/details" className="flex items-center">
+              <HoverLink href="/my-account/details" className="flex items-center">
                 <UserRound className="mr-2 h-4 w-4" />
                 My details
-              </Link>
+              </HoverLink>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem

@@ -6,7 +6,7 @@ import { apiLogger } from "@/lib/logger";
 import { inSessionLane } from "@/lib/tenant/page-lane";
 import { can } from "@/lib/permissions/can";
 import { principalFromSession } from "@/lib/permissions/require-permission";
-import Link from "next/link";
+import { HoverLink } from "@/components/hover-link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Calendar, Users, Mic, TrendingUp, Plus, Settings, ArrowRight } from "lucide-react";
@@ -128,9 +128,9 @@ export default async function DashboardPage() {
             <div className="flex items-center justify-between">
               <CardTitle className="text-base">Recent Events</CardTitle>
               <Button variant="ghost" size="sm" className="text-xs h-7 px-2 text-muted-foreground hover:text-foreground" asChild>
-                <Link href="/events" className="flex items-center gap-1">
+                <HoverLink href="/events" className="flex items-center gap-1">
                   View all <ArrowRight className="h-3 w-3" />
-                </Link>
+                </HoverLink>
               </Button>
             </div>
           </CardHeader>
@@ -138,7 +138,7 @@ export default async function DashboardPage() {
             {recentEvents.length > 0 ? (
               <div className="space-y-1">
                 {recentEvents.map((event) => (
-                  <Link
+                  <HoverLink
                     key={event.id}
                     href={`/events/${event.id}`}
                     className="flex items-center justify-between rounded-lg px-3 py-2.5 hover:bg-muted/50 transition-colors group"
@@ -163,7 +163,7 @@ export default async function DashboardPage() {
                     <span className="text-xs text-muted-foreground shrink-0 ml-3">
                       {event._count.registrations} reg.
                     </span>
-                  </Link>
+                  </HoverLink>
                 ))}
               </div>
             ) : (
@@ -176,9 +176,9 @@ export default async function DashboardPage() {
                   {canCreateEvent && (
                     <>
                       {" "}
-                      <Link href="/events/new" className="text-primary hover:underline">
+                      <HoverLink href="/events/new" className="text-primary hover:underline">
                         Create your first.
-                      </Link>
+                      </HoverLink>
                     </>
                   )}
                 </p>
@@ -194,7 +194,7 @@ export default async function DashboardPage() {
           </CardHeader>
           <CardContent className="pt-0 space-y-2">
             {canCreateEvent && (
-              <Link
+              <HoverLink
                 href="/events/new"
                 className="flex items-center gap-3 rounded-lg border p-3.5 hover:bg-muted/50 hover:border-primary/40 transition-all group"
               >
@@ -206,9 +206,9 @@ export default async function DashboardPage() {
                   <p className="text-xs text-muted-foreground">Start planning your next event</p>
                 </div>
                 <ArrowRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Link>
+              </HoverLink>
             )}
-            <Link
+            <HoverLink
               href="/settings"
               className="flex items-center gap-3 rounded-lg border p-3.5 hover:bg-muted/50 hover:border-primary/40 transition-all group"
             >
@@ -220,7 +220,7 @@ export default async function DashboardPage() {
                 <p className="text-xs text-muted-foreground">Add or remove team members</p>
               </div>
               <ArrowRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-            </Link>
+            </HoverLink>
           </CardContent>
         </Card>
       </div>

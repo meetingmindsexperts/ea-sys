@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { HoverLink } from "@/components/hover-link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -237,10 +237,10 @@ export function EventActions({ eventId, eventName, webinarSource }: EventActions
           className="bg-white/10 border-white/30 text-white hover:bg-white/20 hover:text-white hover:border-white/40"
           asChild
         >
-          <Link href={`/events/${eventId}/settings`}>
+          <HoverLink href={`/events/${eventId}/settings`}>
             <Edit className="mr-2 h-4 w-4" />
             Edit Event
-          </Link>
+          </HoverLink>
         </Button>
       )}
     </div>

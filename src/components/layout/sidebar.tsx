@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { HoverLink } from "@/components/hover-link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -132,7 +132,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
       >
         {/* ── Logo ─────────────────────────────────────────────────────────── */}
         <div className="flex h-16 items-center border-b px-4 bg-white shrink-0">
-          <Link
+          <HoverLink
             href="/dashboard"
             onClick={onNavigate}
             className={cn("flex items-center gap-3 min-w-0", isCollapsed && "justify-center w-full")}
@@ -158,7 +158,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
                 {orgName || (staff ? "MM Group Events" : "")}
               </span>
             )}
-          </Link>
+          </HoverLink>
         </div>
 
         {/* ── Org Switcher (SUPER_ADMIN only) ──────────────────────────────── */}
@@ -245,14 +245,14 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
         {/* ── Back link (event context) ─────────────────────────────────────── */}
         {isEventPage && !isCollapsed && (
           <div className="border-b px-3 py-2 bg-muted/30 shrink-0">
-            <Link
+            <HoverLink
               href="/events"
               onClick={onNavigate}
               className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
             >
               <ChevronLeft className="h-3 w-3" />
               Back to Events
-            </Link>
+            </HoverLink>
           </div>
         )}
 
@@ -275,7 +275,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
               return (
                 <Tooltip key={item.name}>
                   <TooltipTrigger asChild>
-                    <Link
+                    <HoverLink
                       href={item.href}
                       className={cn(
                         "flex items-center justify-center rounded-lg p-2 transition-colors",
@@ -285,7 +285,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
                       )}
                     >
                       <item.icon className="h-5 w-5" />
-                    </Link>
+                    </HoverLink>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="font-medium">
                     {item.name}
@@ -314,7 +314,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
                       ? pathname === `/events/${eventId}`
                       : pathname.startsWith(href);
                   return (
-                    <Link
+                    <HoverLink
                       key={item.name}
                       href={href}
                       className={cn(
@@ -326,7 +326,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
                     >
                       <item.icon className="h-4 w-4 shrink-0" />
                       {item.name}
-                    </Link>
+                    </HoverLink>
                   );
                 })}
               </div>
@@ -340,7 +340,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
             // the active-highlight (pathname never equals it).
             const isActive = item.href === activeHref;
             const navLink = (
-              <Link
+              <HoverLink
                 key={item.name}
                 href={item.href}
                 {...(item.external ? { target: "_blank", rel: "noopener noreferrer", prefetch: false } : {})}
@@ -354,7 +354,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
               >
                 <item.icon className="h-5 w-5 shrink-0" />
                 {!isCollapsed && item.name}
-              </Link>
+              </HoverLink>
             );
 
             if (isCollapsed) {

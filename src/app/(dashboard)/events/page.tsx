@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import { HoverLink } from "@/components/hover-link";
 import { db } from "@/lib/db";
 import { apiLogger } from "@/lib/logger";
 import { inSessionLane } from "@/lib/tenant/page-lane";
@@ -72,10 +72,10 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
             {canImportFromEventsAir && <EventsAirImportButton />}
             {canCreateEvent && (
               <Button asChild className="btn-gradient shadow-sm">
-                <Link href="/events/new">
+                <HoverLink href="/events/new">
                   <Plus className="mr-2 h-4 w-4" />
                   Create Event
-                </Link>
+                </HoverLink>
               </Button>
             )}
           </div>
@@ -104,10 +104,10 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
           </p>
           {!isRestricted && canCreateEvent && (
             <Button asChild className="btn-gradient shadow-sm">
-              <Link href="/events/new">
+              <HoverLink href="/events/new">
                 <Plus className="mr-2 h-4 w-4" />
                 Create Event
-              </Link>
+              </HoverLink>
             </Button>
           )}
         </div>

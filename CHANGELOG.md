@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Links in the sidebar and the event lists are fetched in advance only when pointed at (November 30, 2026)
+
+Owner, after seeing the measurements as a picture: "build it". A plain `next/link` fetches its page as soon as the link is on screen, twice (the route's outline, then its content). The sidebar shows 12 to 25 links, the Events page a row per event, an event's overview a tile per module, and the floating AI Agent button is on every page. Measured before: one Dashboard load sent 35 of these requests beside the 7 it needed, an Events load 49, an event's overview at least 20 from its own tiles. On production (the request timing log, about two hours): roughly 40% of all requests and 29% of the server's working time, and during one such burst the page's own session, notifications and events requests took 0.45 to 0.58 s where they usually take 0.05 to 0.18 s. They cost the database almost nothing; the cost is processor time, and the server works one job at a time.
+
+`src/components/hover-link.tsx` (`HoverLink`) is the framework's own pattern for this: no fetch until the pointer, the keyboard focus or a finger is on the link, then the default behaviour. A caller's own `prefetch` still wins (the sidebar's external item). Used in the sidebar, the header, the AI Agent button, the Dashboard, the Events page and its list, and an event's overview and its actions.
+
+Measured after, in the browser on the local copy: Dashboard 0 advance fetches, Events 0, an event's overview 3 (the one link in the "set a close date" notice, left as a plain link). Pointing at a link fetches that link, 2 requests, and pointing again fetches nothing more. A click after that moved to the page in 67 ms with no full reload. Keyboard focus wakes a link too. The collapsed sidebar's tooltip still shows and its links still work. No console errors.
+
+The trade, which the owner accepted: a click with the mouse is as fast as before; a tap on a touch screen, with no pointer to rest on the link first, waits one round trip (about 0.05 to 0.2 s on production) before the next page starts to appear.
+
+Tests: the rule (`prefetchSetting`), and the eight files named so that one going back to `next/link` fails, since nothing on the page would look different.
+
 ### Analytics: the By event table scrolls in a fixed-height box (November 30, 2026)
 
 Owner: "please paginate it", then "or better, put it in fixed height container". With 24 events the table pushed the three lists under it far down the page. It is now about ten rows tall (`max-h-[28rem]`) and scrolls under a header that stays in place. Every event is still in the one response, so nothing changed on the server. Page buttons (10 a page) were built first and dropped: the list is a ranking, and pages cut it at arbitrary points and hide rows from the browser's find. Cursor pagination was not built: the server ranks every event before it could cut a page. Checked in the browser on the local copy (15 events: scrolls, header stays, console clean). If the list reaches hundreds of events, or the box inside a scrolling page proves awkward on a phone, page buttons are the next step.

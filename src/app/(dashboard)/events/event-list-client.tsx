@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { HoverLink } from "@/components/hover-link";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -323,7 +323,7 @@ export function EventListClient({
             <thead>
               <tr className="border-b bg-muted/50 shadow-[inset_0_-1px_0_rgba(0,0,0,0.05)]">
                 <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider px-4 py-3 md:min-w-[20rem]">
-                  <Link
+                  <HoverLink
                     href={sortHref("name")}
                     scroll={false}
                     className="inline-flex items-center gap-1.5 hover:text-foreground transition-colors"
@@ -331,10 +331,10 @@ export function EventListClient({
                   >
                     Event
                     <SortIndicator field="name" active={sortField} order={sortOrder} />
-                  </Link>
+                  </HoverLink>
                 </th>
                 <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider px-4 py-3 hidden md:table-cell w-px whitespace-nowrap">
-                  <Link
+                  <HoverLink
                     href={sortHref("startDate")}
                     scroll={false}
                     className="inline-flex items-center gap-1.5 hover:text-foreground transition-colors"
@@ -342,7 +342,7 @@ export function EventListClient({
                   >
                     Date
                     <SortIndicator field="startDate" active={sortField} order={sortOrder} />
-                  </Link>
+                  </HoverLink>
                 </th>
                 <th className="text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider px-4 py-3 hidden lg:table-cell w-px whitespace-nowrap">
                   Venue
@@ -373,7 +373,7 @@ export function EventListClient({
                   >
                     {/* Event name + mobile meta */}
                     <td className="px-4 py-3.5">
-                      <Link
+                      <HoverLink
                         href={hrefFor(event)}
                         className="block group-hover:text-primary transition-colors"
                       >
@@ -391,7 +391,7 @@ export function EventListClient({
                             now={nowDate}
                           />
                         </span>
-                      </Link>
+                      </HoverLink>
                     </td>
 
                     {/* Date + how long until it starts */}
@@ -459,14 +459,14 @@ export function EventListClient({
 
                     {/* Arrow */}
                     <td className="px-4 py-3.5">
-                      <Link
+                      <HoverLink
                         href={hrefFor(event)}
                         className="text-primary opacity-0 group-hover:opacity-100 transition-opacity"
                         tabIndex={-1}
                         aria-hidden
                       >
                         <ArrowRight className="h-4 w-4" />
-                      </Link>
+                      </HoverLink>
                     </td>
                   </tr>
                 );
