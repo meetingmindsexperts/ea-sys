@@ -158,9 +158,10 @@ export default function AnalyticsPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="overflow-x-auto rounded-md border border-slate-100">
+              {/* About ten rows tall, then it scrolls under a header that stays put: every event is in the response. */}
+              <div className="max-h-[28rem] overflow-auto rounded-md border border-slate-100">
                 <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="px-3 py-2 font-medium">Event</th>
                       <th className="px-3 py-2 text-right font-medium">Visitors</th>

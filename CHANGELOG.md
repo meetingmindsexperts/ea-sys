@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Analytics: the By event table scrolls in a fixed-height box (November 30, 2026)
+
+Owner: "please paginate it", then "or better, put it in fixed height container". With 24 events the table pushed the three lists under it far down the page. It is now about ten rows tall (`max-h-[28rem]`) and scrolls under a header that stays in place. Every event is still in the one response, so nothing changed on the server. Page buttons (10 a page) were built first and dropped: the list is a ranking, and pages cut it at arbitrary points and hide rows from the browser's find. Cursor pagination was not built: the server ranks every event before it could cut a page. Checked in the browser on the local copy (15 events: scrolls, header stays, console clean). If the list reaches hundreds of events, or the box inside a scrolling page proves awkward on a phone, page buttons are the next step.
+
 ### Analytics: the traffic request took 3.5 seconds and held the server while it ran (November 30, 2026)
 
 Owner: "optimize /analytics". The request timing log, live since that morning, had three loads of `GET /api/analytics/traffic`: 3.46 s, 2.72 s and 2.20 s, all of it inside the app, and two other requests that arrived during the first took 0.26 s and 0.66 s where they normally take 0.04 s. The database was not the cause: the read of 12,700 hits takes 27 to 46 ms there.
