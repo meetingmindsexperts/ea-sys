@@ -54,13 +54,10 @@ From the review of `{{profileFormLink}}` (cc58509fc, Nov 27, 2026):
 8. **LOW: the editor accepts `{{profileFormLink}}` (and `{{honorarium}}`) in every built-in template sent from Communications**, eleven of them, while only the speaker ones fill it; in the others each email is refused as it is built, loudly. `BUILT_IN_BULK_TOKEN_KEYS` is one list for all of them; a per-audience list would close it.
 9. **LOW: the agreement and presenter-agreement detectors have the gap the profile form link's had** (`templateUsesAgreementBlock`, `templateUsesPresenterAgreementLink`): a token typed with spaces in a typed email is not seen and renders empty. Saved templates are normalised on save. Fix: `normalizeTemplateTokens` before the test, as `templateUsesRsvpToken` and `profileFormLinkForSend` do.
 
-## Badge: the "too narrow to scan" warning measures the box, not the bars (recorded Nov 27, 2026): not started
+## Badge card: what the Nov 27 reviews left (recorded Nov 27, 2026): not started
 
-Found by the review of the barcode width setting (85ad14edf). `barcodeTooNarrow` compares the barcode's BOX with about 60mm, but the image is fitted keeping its shape, so on a landscape badge the bars print narrower than the box: about 71mm in the 80mm row of a 4x3in badge, and about 53mm on the 3.5x2.25in preset, which the warning reads as 72mm and passes. Once the organiser sets a width the number is exact. Fix: compare `printedBarcodeWidthPt` (`src/lib/badge-layout.ts`) instead. Not done with the setting because it would start warning on a stock size live events print on today; the owner should see a scan test first.
+The "too narrow to scan" warning that led this section was fixed on Nov 30, 2026: it measures the bars as they print, against 50mm (CHANGELOG). Still open, all LOW:
 
-Left by the review of the Badge card's redesign (f79e403b2, Nov 27, 2026), all LOW:
-
-- With that warning unchanged, the card now shows the two numbers side by side: "Full width, 53 mm" on the 3.5x2.25in size with no warning, and narrowing to 50 then raising it back makes the warning come and go at 53mm. Closed by the fix above.
 - On a DTCM event with the QR beside the barcode, the slider's maximum is the narrower slot, so a typed width between the slot and the full row reads "Full width" yet narrows the badge of a registration that has no QR.
 - The live preview and the "Preview one badge" PDF share one hourly allowance (600 per user), and the preview reads the SAVED "requires DTCM" switch while the slider reads the one on screen.
 - Below the wide layout (under 1280px) the preview sits above the settings and does not follow; on a tall badge on a short screen its two PDF buttons can sit under the Save bar; under about 350px the 304px preview overflows.

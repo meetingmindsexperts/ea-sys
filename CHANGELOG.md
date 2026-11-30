@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Settings: a screen opened earlier can no longer undo a colleague's change, and the badge's scan warning measures the bars (November 30, 2026)
+
+Reported from the 4th GCC Hematology Hub (Nov 28 and 29): "the barcode is not syncing properly, settings saved are being reverted, and onsite printing works differently".
+
+**What the record shows** (production's audit trail, read only): no save failed and none was lost. On the evening of Nov 27 and the morning of Nov 28 the event's badge settings were saved 26 times by four people while five people printed badges one at a time (167 prints over the event), so badges printed minutes apart came out different: four badge sizes, the barcode at full width, 40, 60 and 55mm, switched off for seven minutes (12 badges), and the role text at 20, 25 and 30 points. Every print used what was saved at that moment, which is what the print route does. No save from an older screen put back a value someone else had changed.
+
+**What was fixed is a hazard found on the way, not that cause.** The Settings page loads the event once and each Save sends whole groups of values (the Badge card is one) as that screen holds them. Reproduced on two screens: a save that changed one text size put back the size a colleague had just changed, and the older screen went on showing its own values.
+
+- **Before a save**, the page reads the event again and compares, for exactly the keys the save writes, what the server holds now with what it held when the screen loaded (`changedElsewhere` in `src/lib/settings-staleness.ts`). When a colleague has changed any of them it asks first: save anyway, or stop and load their change. All three saves on the page ask (the tab save, settings, branding).
+- **Coming back to the tab**, the page checks the same way and shows "These settings were changed on another screen" with a Load latest button. It never reloads on its own, which would wipe unsaved typing.
+- The page's own read of the event no longer comes from the browser's copy.
+- **The scan warning** on the Badge card measured the barcode's row, not the bars, against 60mm, a figure worked out from 233 bar modules where a real entry barcode has 200. It now measures the bars as they print against 50mm (0.25mm a module): a short badge, whose barcode prints narrow however wide its row, now warns; the stock sizes on the card and a 55mm barcode do not (owner's choice of 50 over 60, Nov 30). The card's texts and the user guide say 50.
+
 ### Badges: the Badge card is grouped, with a live preview, and organisation and country have their own sizes (November 27, 2026)
 
 Owner, with a picture of the card: "improve the UI" (chosen: tidy plus a live preview), then "separate org and country font size".

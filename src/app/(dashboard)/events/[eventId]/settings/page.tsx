@@ -95,7 +95,6 @@ import {
   barcodeTooNarrow,
   resolveBadgeOrigin,
   printedBarcodeWidthPt,
-  barcodeWidthPt,
   DEFAULT_BADGE_FIELDS,
   EXHIBITOR_BADGE_ROLE,
   type BadgeAlign,
@@ -104,11 +103,14 @@ import {
   DEFAULT_BADGE_FONT_SIZES,
 } from "@/lib/badge-layout";
 
+/** One notice at a time: the toast that says this page is showing older settings. */
+const STALE_SETTINGS_TOAST = "event-settings-stale";
+
 /** What to do about a barcode too narrow to scan, by what made it narrow. */
 function narrowBarcodeAdvice(ownWidth: boolean, qrBeside: boolean): string {
   if (ownWidth) return "Raise the barcode width, or print one and test it on your scanner before the event.";
   if (qrBeside) return "Putting the compliance QR beside it is what costs the width — move it back below, or widen the badge.";
-  return "Widen the badge, or print one and test it on your scanner before the event.";
+  return "Use a larger badge (the barcode grows with its width and its height), or print one and test it on your scanner before the event.";
 }
 
 /** Common conference badge stock. Width x height in millimetres. */
@@ -138,6 +140,7 @@ import { useSessionRoles } from "@/hooks/use-session-roles";
 import { EVENT_HIDDEN_SESSION_ROLES_SETTING, readEventHiddenSessionRoles } from "@/lib/session-roles";
 import { isAllowedSenderAddress } from "@/lib/sender-domain";
 import { toast } from "sonner";
+import { changedElsewhere } from "@/lib/settings-staleness";
 import { Loader2, Pencil, Plus, X } from "lucide-react";
 import { MAX_SUPPORT_HOURS, MAX_SUPPORT_PHONE, readSupportContact, sameSupportContact, SUPPORT_CONTACT_SETTING } from "@/lib/support-contact";
 import dynamic from "next/dynamic";
@@ -499,12 +502,19 @@ export default function EventSettingsPage() {
    */
   const queryClient = useQueryClient();
 
+  // The event as the server held it when this screen last loaded it: what a
+  // save compares against, to see a colleague's change before undoing it.
+  const loadedEventRef = useRef<Record<string, unknown> | null>(null);
+
   const fetchEvent = useCallback(async () => {
     try {
-      const res = await fetch(`/api/events/${eventId}`);
+      // Never the browser's copy: this is what the stale-screen check reads.
+      const res = await fetch(`/api/events/${eventId}`, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setEvent(data);
+        loadedEventRef.current = data;
+        toast.dismiss(STALE_SETTINGS_TOAST);
 
         setGeneralFormData({
           name: data.name,
@@ -685,6 +695,74 @@ export default function EventSettingsPage() {
     fetchEvent();
   }, [fetchEvent]);
 
+  /** The event as the server holds it now, or null when it cannot be read (a save then goes ahead unchecked). */
+  const fetchCurrentEvent = useCallback(async (): Promise<Record<string, unknown> | null> => {
+    try {
+      const res = await fetch(`/api/events/${eventId}`, { cache: "no-store" });
+      return res.ok ? await res.json() : null;
+    } catch (error) {
+      console.error("settings:stale-check-failed", error);
+      return null;
+    }
+  }, [eventId]);
+
+  /**
+   * Asked before every save. This page loads once and a save sends whole
+   * groups of values as this screen holds them, so a screen opened before a
+   * colleague's change would put the old values back without a word
+   * (reproduced on two screens, Nov 30, 2026).
+   * False when the person chose to keep the colleague's change.
+   */
+  const okToSave = async (body: Record<string, unknown>): Promise<boolean> => {
+    const loaded = loadedEventRef.current;
+    const current = await fetchCurrentEvent();
+    if (!loaded || !current || !changedElsewhere(loaded, current, body)) return true;
+    console.warn("settings:save-over-newer-settings", { eventId });
+    const overwrite = window.confirm(
+      "Someone changed these settings on another screen after this page was opened.\n\n" +
+        "Saving now puts back what is on YOUR screen and undoes their change.\n\n" +
+        "OK: save anyway.\nCancel: do not save, so you can load their change first.",
+    );
+    if (!overwrite) showStaleSettingsNotice();
+    return overwrite;
+  };
+
+  const showStaleSettingsNotice = () =>
+    toast.warning("These settings were changed on another screen", {
+      id: STALE_SETTINGS_TOAST,
+      duration: Infinity,
+      description: "This page shows older values. Load the latest before changing anything; what you typed here will be replaced.",
+      action: { label: "Load latest", onClick: () => void fetchEvent() },
+    });
+
+  // Coming back to this tab: say so when the settings moved on while it sat
+  // open. A notice, never a silent reload, which would wipe unsaved typing.
+  const staleCheckRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    staleCheckRef.current = async () => {
+      const loaded = loadedEventRef.current;
+      if (!loaded || saving) return;
+      const current = await fetchCurrentEvent();
+      // Judged over everything this page can save, on the copy loaded at the START of the read.
+      const owned = { ...generalFormData, ...brandingSettings, ...buildSettingsPayload() };
+      if (current && loadedEventRef.current === loaded && changedElsewhere(loaded, current, owned)) showStaleSettingsNotice();
+    };
+  });
+  useEffect(() => {
+    let last = 0;
+    const onReturn = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 10_000) return;
+      last = Date.now();
+      staleCheckRef.current();
+    };
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, []);
+
   /**
    * Saves the event COLUMNS. `extra` is merged into the same request so a tab
    * that edits both columns and settings can save in ONE PUT rather than two
@@ -706,12 +784,7 @@ export default function EventSettingsPage() {
       toast.error(dtcm.message);
       return;
     }
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/events/${eventId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    const body = {
           ...generalFormData,
           eventType: generalFormData.eventType || null,
           tag: generalFormData.tag || null,
@@ -730,7 +803,14 @@ export default function EventSettingsPage() {
           startDate: fromDatetimeLocal(generalFormData.startDate),
           endDate: fromDatetimeLocal(generalFormData.endDate),
           ...extra,
-        }),
+    };
+    if (!(await okToSave(body))) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/events/${eventId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       });
 
       if (res.ok) {
@@ -1018,12 +1098,14 @@ export default function EventSettingsPage() {
   const handleSaveTab = () => handleSaveGeneral(buildSettingsPayload());
 
   const handleSaveSettings = async () => {
+    const body = buildSettingsPayload();
+    if (!(await okToSave(body))) return;
     setSaving(true);
     try {
       const res = await fetch(`/api/events/${eventId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildSettingsPayload()),
+        body: JSON.stringify(body),
       });
 
       if (res.ok) {
@@ -1045,12 +1127,7 @@ export default function EventSettingsPage() {
   };
 
   const handleSaveBranding = async () => {
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/events/${eventId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    const body = {
           bannerImage: brandingSettings.bannerImage || null,
           bannerImageMobile: brandingSettings.bannerImageMobile || null,
           footerHtml: brandingSettings.footerHtml || null,
@@ -1060,7 +1137,14 @@ export default function EventSettingsPage() {
           emailFromAddress: brandingSettings.emailFromAddress || null,
           emailFromName: brandingSettings.emailFromName || null,
           emailCcAddresses: brandingSettings.emailCcAddresses,
-        }),
+    };
+    if (!(await okToSave(body))) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/events/${eventId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       });
 
       if (res.ok) {
@@ -2202,19 +2286,19 @@ export default function EventSettingsPage() {
                   {barcodeTooNarrow(previewBadgeLayout, generalFormData.requiresDtcmBarcode) && (
                     <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
                       <span className="font-medium">
-                        This badge may be too narrow to scan.
+                        This barcode may be too narrow to scan.
                       </span>{" "}
-                      The barcode gets about{" "}
+                      It prints about{" "}
                       {Math.round(
                         ptToMm(
-                          barcodeWidthPt(previewBadgeLayout, generalFormData.requiresDtcmBarcode),
+                          printedBarcodeWidthPt(previewBadgeLayout, generalFormData.requiresDtcmBarcode),
                         ),
                       )}
-                      mm here, and desk scanners want roughly 60mm or more.{" "}
+                      mm wide here, and desk scanners want roughly 50mm or more.{" "}
                       {narrowBarcodeAdvice(
-                        // The organiser's width counts only when it is what narrows the row.
-                        barcodeWidthPt(previewBadgeLayout, generalFormData.requiresDtcmBarcode) <
-                          barcodeWidthPt({ ...previewBadgeLayout, barcodeMaxWidthPt: null }, generalFormData.requiresDtcmBarcode),
+                        // The organiser's width counts only when it is what narrows the bars.
+                        printedBarcodeWidthPt(previewBadgeLayout, generalFormData.requiresDtcmBarcode) <
+                          printedBarcodeWidthPt({ ...previewBadgeLayout, barcodeMaxWidthPt: null }, generalFormData.requiresDtcmBarcode),
                         generalFormData.requiresDtcmBarcode && badgeLayout.barcodeArrangement === "side-by-side",
                       )}
                     </div>
@@ -2245,7 +2329,7 @@ export default function EventSettingsPage() {
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {generalFormData.requiresDtcmBarcode
-                        ? "Side by side puts both symbols on one row and frees the band underneath. It costs the entry barcode about 17mm of width, so a badge that was comfortably scannable stacked may not be."
+                        ? "Side by side puts both symbols on one row and frees the band underneath. It narrows the entry barcode (from about 71mm to 64mm on a standard 4in badge), so a badge that was comfortably scannable stacked may not be."
                         : "This event does not collect DTCM compliance barcodes, so only the entry barcode prints and this setting changes nothing. It applies if you turn DTCM barcodes on."}
                     </p>
                   </div>

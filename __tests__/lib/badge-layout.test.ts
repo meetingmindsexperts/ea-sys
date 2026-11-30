@@ -20,6 +20,7 @@ import {
   BASE_MARGIN,
   badgeScale,
   barcodeTooNarrow,
+  MIN_SCANNABLE_BARCODE_PT,
   barcodeWidthPt,
   printedBarcodeWidthPt,
   mmToPt,
@@ -247,7 +248,27 @@ describe("barcode scannability warning", () => {
   });
 
   it("warns once the badge is too narrow to carry readable bars", () => {
-    expect(barcodeTooNarrow(at(180))).toBe(true);
+    // 60mm of badge leaves 47.5mm of barcode; 64mm leaves just over the 50mm line.
+    expect(barcodeTooNarrow(at(170))).toBe(true);
+    expect(barcodeTooNarrow(at(182))).toBe(false);
+  });
+
+  // Nov 30, 2026: the warning used to compare the barcode's BOX with 60mm. The
+  // bars are what a scanner reads, and on a landscape badge the band's height
+  // limits them, so a short badge passed with bars far under the line.
+  it("measures the bars as they print: a short badge warns although its row is wide", () => {
+    const short: BadgeLayout = { ...DEFAULT_BADGE_LAYOUT, widthPt: mmToPt(100), heightPt: mmToPt(50) };
+    expect(ptToMm(barcodeWidthPt(short))).toBeGreaterThan(75);
+    expect(ptToMm(printedBarcodeWidthPt(short))).toBeLessThan(50);
+    expect(barcodeTooNarrow(short)).toBe(true);
+  });
+
+  it("the line is 50mm: 0.25mm for each of a real barcode's 200 modules", () => {
+    expect(ptToMm(MIN_SCANNABLE_BARCODE_PT)).toBeCloseTo(50, 1);
+    // The 110 x 72mm badge an event printed and scanned at 55mm in November 2026.
+    const hub: BadgeLayout = { ...DEFAULT_BADGE_LAYOUT, widthPt: 311.81, heightPt: 204.09 };
+    expect(barcodeTooNarrow({ ...hub, barcodeMaxWidthPt: mmToPt(55) })).toBe(false);
+    expect(barcodeTooNarrow({ ...hub, barcodeMaxWidthPt: mmToPt(49) })).toBe(true);
   });
 
   it("never warns when the barcode is switched off", () => {
@@ -257,8 +278,12 @@ describe("barcode scannability warning", () => {
 
   it("the threshold sits below the smallest common stock, not above it", () => {
     // 3.5" x 2.25" is a real badge size an organiser can pick from the
-    // presets. If the warning fired on a preset it would be noise.
+    // presets. If the warning fired on a preset it would be noise. Judged at
+    // its real height too, where the bars print about 53mm.
     expect(barcodeTooNarrow(at(mmToPt(88.9)))).toBe(false);
+    const preset: BadgeLayout = { ...DEFAULT_BADGE_LAYOUT, widthPt: mmToPt(88.9), heightPt: mmToPt(57.2) };
+    expect(ptToMm(printedBarcodeWidthPt(preset))).toBeCloseTo(53, 0);
+    expect(barcodeTooNarrow(preset)).toBe(false);
   });
 });
 
@@ -357,7 +382,7 @@ describe("barcode / DTCM QR arrangement", () => {
     // The default 4in badge survives side-by-side with ~3mm to spare. The
     // arrangement matters at sizes where stacked is still fine and side by
     // side is not — that band is exactly what the warning exists to catch.
-    const narrow = (l: BadgeLayout): BadgeLayout => ({ ...l, widthPt: mmToPt(95) });
+    const narrow = (l: BadgeLayout): BadgeLayout => ({ ...l, widthPt: mmToPt(75) });
 
     expect(barcodeTooNarrow(DEFAULT_BADGE_LAYOUT, true)).toBe(false);
     expect(barcodeTooNarrow(sideBySide, true)).toBe(false);

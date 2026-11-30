@@ -56,9 +56,10 @@ export type BadgeAlign = "left" | "center" | "right";
  *
  * The trade is real and the settings card says so, with the measured number
  * rather than the intuitive one: the QR is 40pt square plus an 8pt gap, so a
- * default 4in badge goes from ~80mm of bars to ~64mm. That is a cost, not a
- * halving, and it still clears the ~60mm a desk scanner wants — but a badge
- * already narrower than about 98mm crosses the line (MIN_SCANNABLE_BARCODE_PT).
+ * default 4in badge goes from an ~80mm row to ~64mm (the bars themselves from
+ * about 71mm to 64mm). That is a cost, not a halving, and it still clears the
+ * ~50mm a desk scanner wants, but a badge narrower than about 80mm crosses the
+ * line (MIN_SCANNABLE_BARCODE_PT).
  * The organiser is warned, never blocked.
  *
  * It only changes anything when a QR is ACTUALLY drawn, i.e. a DTCM-flagged
@@ -637,27 +638,32 @@ export function printedBarcodeWidthPt(layout: BadgeLayout, hasDtcm = false): num
 }
 
 /**
- * Below roughly 60mm the bars get too fine for a desk scanner to read
+ * Below roughly 50mm the bars get too fine for a desk scanner to read
  * reliably.
  *
  * The reasoning, so the number is arguable rather than magic: the encoded
- * value is `{qrCode}-{serial}`, around 18 characters, which is about 233
- * Code 128 modules once you count the start, checksum and stop patterns. The
- * usual guidance for a reliable X-dimension is 0.25mm per module, and
- * 233 x 0.25mm is about 58mm. The default 4" badge gives about 80mm, so it
- * has comfortable headroom; a badge much under 76mm wide does not — and a
- * side-by-side arrangement roughly halves whatever is available.
+ * value is `{19 digits}-{serial}`, which is 200 Code 128 modules (a 400px
+ * image at the renderer's scale of 2, measured). The usual guidance for a
+ * reliable X-dimension is 0.25mm per module, and 200 x 0.25mm is 50mm.
+ *
+ * Until Nov 30, 2026 this was 170pt (about 60mm), worked out from 233
+ * modules, and it was compared with the barcode's BOX. Both were off: the box
+ * is wider than the bars on a landscape badge, so a short badge passed with
+ * bars far under the line, while the line itself was higher than the rule it
+ * quoted. It is now the bars that are measured (`printedBarcodeWidthPt`),
+ * against that rule's own figure. An event printed and scanned 55mm barcodes
+ * for two days in November 2026.
  *
  * This is a WARNING, never a block. An organiser who prints a test badge and
  * finds it scans fine on their hardware knows more than this constant does.
  */
-export const MIN_SCANNABLE_BARCODE_PT = 170; // ~60mm
+export const MIN_SCANNABLE_BARCODE_PT = 141.73; // 50mm
 
 export function barcodeTooNarrow(layout: BadgeLayout, hasDtcm = false): boolean {
   // Either set printing a barcode is enough: an event with the barcode off for
   // everyone but on for exhibitors still prints bars that must scan.
   const printsBarcode = layout.fields.barcode || !!layout.exhibitorFields?.barcode;
-  return printsBarcode && barcodeWidthPt(layout, hasDtcm) < MIN_SCANNABLE_BARCODE_PT;
+  return printsBarcode && printedBarcodeWidthPt(layout, hasDtcm) < MIN_SCANNABLE_BARCODE_PT;
 }
 
 /**
