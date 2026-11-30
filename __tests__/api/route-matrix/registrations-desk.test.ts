@@ -86,6 +86,7 @@ import { POST as docsResendPOST } from "@/app/api/events/[eventId]/registrations
 import { GET as supportingDocGET } from "@/app/api/events/[eventId]/registrations/[registrationId]/supporting-document/route";
 import { POST as badgesPOST } from "@/app/api/events/[eventId]/registrations/badges/route";
 import { GET as badgePreviewGET } from "@/app/api/events/[eventId]/registrations/badges/preview/route";
+import { GET as badgeLastChangeGET } from "@/app/api/events/[eventId]/registrations/badges/last-change/route";
 import { PATCH as bulkTagsPATCH } from "@/app/api/events/[eventId]/registrations/bulk-tags/route";
 import { PATCH as bulkTypePATCH } from "@/app/api/events/[eventId]/registrations/bulk-type/route";
 import { POST as bulkUpdatePOST } from "@/app/api/events/[eventId]/registrations/bulk-update/route";
@@ -184,6 +185,8 @@ const CASES: HandlerCase[] = [
   { name: "GET registrations/[registrationId]/supporting-document", handler: supportingDocGET, method: "GET", params: reg },
   { name: "POST registrations/badges", handler: badgesPOST, method: "POST", body: { registrationIds: ["r1"] } },
   { name: "GET registrations/badges/preview", handler: badgePreviewGET, method: "GET" },
+  // Added Nov 30, 2026 (who last changed the badge settings, on the Settings Badge card).
+  { name: "GET registrations/badges/last-change", handler: badgeLastChangeGET, method: "GET" },
   { name: "PATCH registrations/bulk-tags", handler: bulkTagsPATCH, method: "PATCH", body: { registrationIds: ["r1"], tags: ["vip"], mode: "add" } },
   { name: "PATCH registrations/bulk-type", handler: bulkTypePATCH, method: "PATCH", body: { registrationIds: ["r1"], ticketTypeId: "tt1" } },
   // Added Nov 20, 2026 (payment status, badge type or cancel on ticked rows).

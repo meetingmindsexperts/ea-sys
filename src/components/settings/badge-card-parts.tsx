@@ -13,7 +13,27 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
+import { useBadgeLastChange } from "@/hooks/use-api";
+import { cn, formatDateTime } from "@/lib/utils";
+
+/**
+ * Who changed the badge settings last, and when. Every badge prints from what
+ * is saved at that moment, for everyone, so the person about to print (or to
+ * change something) needs to see that a colleague has just changed it.
+ * Nothing is shown while it loads, when it cannot be read, or when the event's
+ * badge has never been changed.
+ */
+export function BadgeLastChange({ eventId }: { eventId: string }) {
+  const { data } = useBadgeLastChange(eventId);
+  const change = data?.lastChange;
+  if (!change) return null;
+  return (
+    <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+      Last changed by <span className="font-medium text-foreground">{change.by ?? "an account since deleted"}</span> on{" "}
+      {formatDateTime(change.at)}. Every badge prints from what is saved here at that moment, for everyone.
+    </p>
+  );
+}
 
 export function BadgeSection({
   title,

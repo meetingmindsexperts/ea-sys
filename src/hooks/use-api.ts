@@ -88,6 +88,8 @@ export const queryKeys = {
   catalogueSettings: ["catalogue-settings"] as const,
   events: ["events"] as const,
   event: (eventId: string) => ["events", eventId] as const,
+  // Under the event, so a settings save's invalidation refreshes it too.
+  badgeLastChange: (eventId: string) => ["events", eventId, "badge-last-change"] as const,
   tickets: (eventId: string) => ["events", eventId, "tickets"] as const,
   registrations: (eventId: string) => ["events", eventId, "registrations"] as const,
   // Under registrations, so a walk-in's invalidation refreshes it too.
@@ -336,6 +338,20 @@ export function useEvent(eventId: string) {
     queryKey: queryKeys.event(eventId),
     queryFn: () => fetchApi<any>(`/api/events/${eventId}`),
     enabled: !!eventId,
+  });
+}
+
+/** Who last changed the event's badge settings, and when (the Settings Badge card). */
+export function useBadgeLastChange(eventId: string) {
+  return useQuery({
+    queryKey: queryKeys.badgeLastChange(eventId),
+    queryFn: () =>
+      fetchApi<{ lastChange: { at: string; by: string | null } | null }>(
+        `/api/events/${eventId}/registrations/badges/last-change`,
+      ),
+    enabled: !!eventId,
+    // Never an old answer: it is there to show a change made a minute ago.
+    staleTime: 0,
   });
 }
 

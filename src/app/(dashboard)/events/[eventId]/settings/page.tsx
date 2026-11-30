@@ -132,7 +132,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { BadgeFieldSwitches, enabledBadgeFieldKeys } from "@/components/settings/badge-field-switches";
 import { BadgeBarcodeWidth } from "@/components/settings/badge-barcode-width";
-import { BadgeLivePreview, BadgeSection, UnitField } from "@/components/settings/badge-card-parts";
+import { BadgeLastChange, BadgeLivePreview, BadgeSection, UnitField } from "@/components/settings/badge-card-parts";
 import { ReloadingSpinner } from "@/components/ui/reloading-spinner";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import { useEmailTemplates, useCreateEmailTemplate } from "@/hooks/use-api";
@@ -515,6 +515,8 @@ export default function EventSettingsPage() {
         setEvent(data);
         loadedEventRef.current = data;
         toast.dismiss(STALE_SETTINGS_TOAST);
+        // The Badge card's "last changed by" follows every reload of the page's data.
+        queryClient.invalidateQueries({ queryKey: queryKeys.badgeLastChange(eventId) });
 
         setGeneralFormData({
           name: data.name,
@@ -689,7 +691,7 @@ export default function EventSettingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [eventId]);
+  }, [eventId, queryClient]);
 
   useEffect(() => {
     fetchEvent();
@@ -2087,6 +2089,7 @@ export default function EventSettingsPage() {
                 the right, redrawn as the values change (Nov 27, 2026). */}
             <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_19rem]">
               <div className="min-w-0 space-y-5">
+                <BadgeLastChange eventId={eventId} />
                 <BadgeSection title="Size" hint="The printed badge, in millimetres. Pick your stock or type its size.">
                   <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
                     <UnitField

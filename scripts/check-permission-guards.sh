@@ -197,6 +197,7 @@ SWEPT=(
   "src/app/api/events/[eventId]/registrations/[registrationId]/supporting-document/route.ts"
   "src/app/api/events/[eventId]/registrations/badges/route.ts"
   "src/app/api/events/[eventId]/registrations/badges/preview/route.ts"
+  "src/app/api/events/[eventId]/registrations/badges/last-change/route.ts"
   "src/app/api/events/[eventId]/registrations/bulk-tags/route.ts"
   "src/app/api/events/[eventId]/registrations/bulk-type/route.ts"
   "src/app/api/events/[eventId]/registrations/bulk-update/route.ts"
