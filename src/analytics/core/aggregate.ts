@@ -70,11 +70,14 @@ const ENGAGEMENT = "page_engagement";
  * 3.5 seconds, during which it answered nobody else (Nov 30, 2026).
  */
 const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+const MAX_KEPT_FORMATTERS = 100;
 
 function dayFormatter(timeZone: string): Intl.DateTimeFormat {
   let formatter = dayFormatters.get(timeZone);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    // A zone is free text on an event ("asia/dubai" is a second spelling), so the map is capped.
+    if (dayFormatters.size >= MAX_KEPT_FORMATTERS) dayFormatters.clear();
     dayFormatters.set(timeZone, formatter);
   }
   return formatter;

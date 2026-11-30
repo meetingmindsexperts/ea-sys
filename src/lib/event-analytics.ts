@@ -94,6 +94,7 @@ export interface EventAnalytics {
  * busy for 3.5 seconds (analytics/core/aggregate.ts, Nov 30, 2026).
  */
 const formatters = new Map<string, Intl.DateTimeFormat>();
+const MAX_KEPT_FORMATTERS = 100;
 
 function formatterFor(kind: "day" | "hour", timeZone: string): Intl.DateTimeFormat {
   const key = `${kind}:${timeZone}`;
@@ -103,6 +104,8 @@ function formatterFor(kind: "day" | "hour", timeZone: string): Intl.DateTimeForm
       kind === "day"
         ? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
         : new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hour12: false });
+    // A zone is free text on an event ("asia/dubai" is a second spelling), so the map is capped.
+    if (formatters.size >= MAX_KEPT_FORMATTERS) formatters.clear();
     formatters.set(key, formatter);
   }
   return formatter;
