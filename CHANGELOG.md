@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Analytics: the traffic request took 3.5 seconds and held the server while it ran (November 30, 2026)
+
+Owner: "optimize /analytics". The request timing log, live since that morning, had three loads of `GET /api/analytics/traffic`: 3.46 s, 2.72 s and 2.20 s, all of it inside the app, and two other requests that arrived during the first took 0.26 s and 0.66 s where they normally take 0.04 s. The database was not the cause: the read of 12,700 hits takes 27 to 46 ms there.
+
+The cause: `dayKey` in `src/analytics/core/aggregate.ts` built a new `Intl.DateTimeFormat` for every pageview, in both rollups (`summariseTraffic`, `summariseBySite`), about 17,000 times for a 30 day window. Building one is the expensive part, and the work is synchronous, so the server answered nobody else until it finished. One formatter per time zone is now kept and reused. `src/lib/event-analytics.ts` (one event's Analytics page, and the assistant's dashboard tool) had the same pattern per registration and per check-in and got the same fix.
+
+Measured on this machine at production's row counts: the arithmetic for 30 days (12,677 hits) 375 ms to 22 ms, 90 days 565 to 25, a year 644 to 24. The whole request on the local copy: 30 days 79 to 125 ms before and 33 to 37 after, 90 days 360 to 480 before and 77 to 102 after. Production's server is several times slower than this machine at this work, which is how 375 ms here was 3.5 s there; the timing log will say what it is after the deploy.
+
+Nothing the page shows changed: the three windows' responses and the portal usage response are byte for byte the same before and after (compared by hash on the local copy), and a kept formatter gave the same day and hour as a fresh one for 240,000 values across six time zones. Tests: the rollups build at most one formatter for 500 hits (1,006 without the fix), and an evening hit still lands on the organiser's day. Seen in the browser: `/analytics` and an event's Analytics page, no console errors.
+
+Not done: the request still reads every hit of the window into memory (the design's own note says a daily summary table is the next step when that hurts; at 21,000 rows in total it does not yet).
+
 ### An assistant's wrong event id is a warning, not an error (November 30, 2026)
 
 Owner, on the day's list of weak spots: "do 4". The only caller mistake standing in production's error list was the assistant door's "Event X not found or access denied": four in the log's 30 days, each an assistant passing an event's web address or code ("BIGSKY2027", "MEHF2027") where the event's id belongs. `getOrgIdSecure` in `register-mcp-tools.ts` now throws a `McpCallerError`, which the tool wrapper logs as the warning "MCP tool refused"; anything else a tool throws is still the error "MCP tool failed". The refusal the assistant reads now ends "eventId is the event's ID as list_events shows it, not its name, code or web address", so it can correct itself in the same conversation. Two tests: the unknown event is a warning and never an error, and a tool that throws is still an error.

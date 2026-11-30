@@ -63,16 +63,27 @@ export interface TrafficSummary {
 const PAGEVIEW = "pageview";
 const ENGAGEMENT = "page_engagement";
 
+/**
+ * One formatter per time zone, kept. Building an Intl.DateTimeFormat is the
+ * expensive part, and `dayKey` runs once per pageview in each rollup: built
+ * per call, a 30 day window of 12,700 hits kept production's server busy for
+ * 3.5 seconds, during which it answered nobody else (Nov 30, 2026).
+ */
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dayFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dayFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    dayFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function dayKey(at: Date, timeZone: string): string {
   // Intl rather than toISOString: a day boundary means the organiser's day, and
   // an event in Dubai should not have its evening traffic land on tomorrow.
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(at);
-  return parts; // en-CA formats as YYYY-MM-DD
+  return dayFormatter(timeZone).format(at); // en-CA formats as YYYY-MM-DD
 }
 
 /** Every day in the range, so a quiet day is a gap in the chart, not missing. */

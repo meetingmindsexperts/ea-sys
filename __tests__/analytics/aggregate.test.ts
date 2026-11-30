@@ -244,3 +244,43 @@ describe("summariseBySite (the app-wide view, Sep 25, 2026)", () => {
     expect(summariseBySite([], { from: FROM, to: TO })).toEqual([]);
   });
 });
+
+// Nov 30, 2026: a formatter was built for every pageview, in both rollups. On
+// production 12,700 hits kept the server busy for 3.5 seconds, and while it was
+// busy it answered nobody else. The figures were right, so no other test saw it.
+describe("the day of a hit", () => {
+  it("builds one date formatter for a time zone, not one per pageview", () => {
+    // Counted by standing in for the constructor: a spy on it does not survive `new`.
+    const Real = Intl.DateTimeFormat;
+    let built = 0;
+    Intl.DateTimeFormat = function (...args: ConstructorParameters<typeof Real>) {
+      built++;
+      return new Real(...args);
+    } as unknown as typeof Intl.DateTimeFormat;
+    try {
+      const hits = Array.from({ length: 500 }, (_, i) =>
+        hit({ visitorHash: `v${i % 50}`, sessionHash: `s${i}`, occurredAt: new Date(FROM.getTime() + i * 60_000) }),
+      );
+      // A zone no other test uses, so the count starts from nothing kept.
+      const opts = { from: FROM, to: TO, timeZone: "Pacific/Auckland" };
+      const whole = summariseTraffic(hits, opts);
+      const bySite = summariseBySite(hits, opts);
+      expect(whole.pageviews).toBe(500);
+      expect(bySite[0].pageviews).toBe(500);
+      expect(built).toBeLessThanOrEqual(1);
+    } finally {
+      Intl.DateTimeFormat = Real;
+    }
+  });
+
+  it("still puts an evening hit on the organiser's day, with the formatter kept", () => {
+    // 21:30 UTC on Aug 19 is 01:30 on Aug 20 in Dubai.
+    const late = hit({ occurredAt: new Date("2026-08-19T21:30:00Z") });
+    const dubai = summariseTraffic([late], { from: FROM, to: TO, timeZone: "Asia/Dubai" });
+    const utc = summariseTraffic([late], { from: FROM, to: TO, timeZone: "UTC" });
+    expect(dubai.daily.find((d) => d.pageviews === 1)?.date).toBe("2026-08-20");
+    expect(utc.daily.find((d) => d.pageviews === 1)?.date).toBe("2026-08-19");
+    // And again, now that both zones' formatters are kept: the same answers.
+    expect(summariseTraffic([late], { from: FROM, to: TO, timeZone: "Asia/Dubai" }).daily).toEqual(dubai.daily);
+  });
+});

@@ -87,15 +87,36 @@ export interface EventAnalytics {
   } | null;
 }
 
+/**
+ * One formatter per kind and time zone, kept. Building an Intl.DateTimeFormat
+ * is the expensive part, and these run once or twice per registration; built
+ * per call, the same pattern in the traffic rollup kept production's server
+ * busy for 3.5 seconds (analytics/core/aggregate.ts, Nov 30, 2026).
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(kind: "day" | "hour", timeZone: string): Intl.DateTimeFormat {
+  const key = `${kind}:${timeZone}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter =
+      kind === "day"
+        ? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
+        : new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hour12: false });
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 /** Format a Date into YYYY-MM-DD in a given IANA timezone. */
 function dayKey(d: Date, timeZone: string): string {
   // en-CA yields YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  return formatterFor("day", timeZone).format(d);
 }
 
 /** Hour of day (0–23) in a given IANA timezone. */
 function hourOf(d: Date, timeZone: string): number {
-  const h = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hour12: false }).format(d);
+  const h = formatterFor("hour", timeZone).format(d);
   // "24" can appear for midnight in some environments — normalize to 0.
   const n = parseInt(h, 10);
   return Number.isNaN(n) ? 0 : n % 24;
