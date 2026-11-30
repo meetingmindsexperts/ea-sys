@@ -158,8 +158,10 @@ export default function AnalyticsPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {/* About ten rows tall, then it scrolls under a header that stays put: every event is in the response. */}
-              <div className="max-h-[28rem] overflow-auto rounded-md border border-slate-100">
+              {/* About ten rows tall, then it scrolls under a header that stays put: every event is in the response.
+                  The height ends part way through a row, so a cut row shows there are more (a Mac hides the scrollbar);
+                  the scroll padding keeps a link reached by keyboard out from under the header. */}
+              <div className="max-h-[26.75rem] scroll-pt-12 overflow-auto rounded-md border border-slate-100">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                     <tr>
