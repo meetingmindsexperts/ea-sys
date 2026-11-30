@@ -1460,7 +1460,7 @@ export default function EventSettingsPage() {
                       }
                     />
                     <p className="text-xs text-muted-foreground">
-                      Chosen when the webinar was created. It cannot be changed afterwards.
+                      This cannot be changed after the webinar is created.
                     </p>
                   </div>
                 )}
