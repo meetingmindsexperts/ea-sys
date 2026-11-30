@@ -81,17 +81,27 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: AgentC
 }
 
 /**
- * A refusal that is the CALLER's mistake, not a fault of ours: an event id
- * that names nothing in this organisation. Logged as a warning (Nov 30, 2026).
- * Every such refusal in production's log was an assistant passing an event's
- * web address or code ("MEHF2027") where its id belongs, and each one stood in
- * the error list beside real failures.
+ * A refusal that is plainly the CALLER's mistake, not a fault of ours: an
+ * eventId that is not an id at all. Logged as a warning (Nov 30, 2026). Every
+ * such refusal in production's log was an assistant passing an event's web
+ * address or code ("MEHF2027") where its id belongs, and each one stood in the
+ * error list beside real failures.
  */
 class McpCallerError extends Error {}
+
+/** Shaped like one of our ids (a cuid): lower-case letters and digits, about 25 of them. */
+const ID_SHAPED = /^[a-z0-9]{20,40}$/;
 
 /**
  * Resolve orgId from eventId AND verify it matches the authenticated org.
  * Prevents cross-org data access via MCP.
+ *
+ * An eventId that names nothing here is refused in the same words either way.
+ * Only one that is not id-shaped is the caller's mistake (a warning). A real
+ * id that finds nothing stays an ERROR: it is another organisation's event
+ * being tried, or a fault of ours (a lane or row-policy fault makes every
+ * event tool answer "not found"), and both must keep reaching the alerts
+ * (review of 77901baf9).
  */
 async function getOrgIdSecure(eventId: string, authenticatedOrgId: string): Promise<string> {
   const event = await db.event.findFirst({
@@ -99,9 +109,8 @@ async function getOrgIdSecure(eventId: string, authenticatedOrgId: string): Prom
     select: { organizationId: true },
   });
   if (!event) {
-    throw new McpCallerError(
-      `Event ${eventId} not found or access denied. eventId is the event's id (the "id" that list_events returns), not its name, code or web address.`,
-    );
+    const message = `Event ${eventId} not found or access denied. eventId is the event's ID as list_events shows it, not its name, code or web address.`;
+    throw ID_SHAPED.test(eventId) ? new Error(message) : new McpCallerError(message);
   }
   return event.organizationId;
 }
@@ -155,7 +164,7 @@ export function registerAllMcpTools(
       return { content: [{ type: "text" as const, text }] };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (err instanceof McpCallerError) apiLogger.warn({ msg: "MCP tool refused", tool: name, organizationId, err: message });
+      if (err instanceof McpCallerError) apiLogger.warn({ msg: "MCP tool refused", tool: name, organizationId, userId: SYSTEM_USER_ID, source: SOURCE, err: message });
       else apiLogger.error({ msg: "MCP tool failed", tool: name, organizationId, err: message });
       return {
         content: [{ type: "text" as const, text: `Error: ${message}` }],

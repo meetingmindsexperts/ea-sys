@@ -111,9 +111,23 @@ describe("collectToolsForActor", () => {
     mockEventFindFirst.mockResolvedValue(null);
     const track = collect("ADMIN").find((t) => t.name === "create_track")!;
     const out = await track.run({ eventId: "BIGSKY2027", name: "T" });
-    expect(out.text).toMatch(/the "id" that list_events returns/);
-    expect(apiLogger.warn).toHaveBeenCalledWith(expect.objectContaining({ msg: "MCP tool refused", tool: "create_track" }));
+    expect(out.text).toMatch(/the event's ID as list_events shows it/);
+    expect(apiLogger.warn).toHaveBeenCalledWith(expect.objectContaining({ msg: "MCP tool refused", tool: "create_track", userId: "u1", source: "agent" }));
     expect(apiLogger.error).not.toHaveBeenCalled();
+  });
+
+  // A real id that finds nothing is another organisation's event being tried,
+  // or a fault of ours: it must keep reaching the alerts (review of 77901baf9).
+  it("keeps a real-looking id that finds nothing as an error, in the same words", async () => {
+    vi.mocked(apiLogger.warn).mockClear();
+    vi.mocked(apiLogger.error).mockClear();
+    mockEventFindFirst.mockResolvedValue(null);
+    const track = collect("ADMIN").find((t) => t.name === "create_track")!;
+    const out = await track.run({ eventId: "cmr948otw0001s401fcy5wlnr", name: "T" });
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/not found or access denied/);
+    expect(apiLogger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "MCP tool failed", tool: "create_track" }));
+    expect(apiLogger.warn).not.toHaveBeenCalledWith(expect.objectContaining({ msg: "MCP tool refused" }));
   });
 
   it("still logs a tool that throws as an error", async () => {
