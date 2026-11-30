@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-### Settings: a screen opened earlier can no longer undo a colleague's change, and the badge's scan warning measures the bars (November 30, 2026)
+### Settings: a screen opened earlier asks before undoing a colleague's change, and the badge's scan warning measures the bars (November 30, 2026)
 
 Reported from the 4th GCC Hematology Hub (Nov 28 and 29): "the barcode is not syncing properly, settings saved are being reverted, and onsite printing works differently".
 
@@ -19,6 +19,10 @@ Reported from the 4th GCC Hematology Hub (Nov 28 and 29): "the barcode is not sy
 - **Coming back to the tab**, the page checks the same way and shows "These settings were changed on another screen" with a Load latest button. It never reloads on its own, which would wipe unsaved typing.
 - The page's own read of the event no longer comes from the browser's copy.
 - **The scan warning** on the Badge card measured the barcode's row, not the bars, against 60mm, a figure worked out from 233 bar modules where a real entry barcode has 200. It now measures the bars as they print against 50mm (0.25mm a module): a short badge, whose barcode prints narrow however wide its row, now warns; the stock sizes on the card and a 55mm barcode do not (owner's choice of 50 over 60, Nov 30). The card's texts and the user guide say 50.
+- **Review of 380134f18** (0 BLOCKER, 0 HIGH, 1 MED, 9 LOW):
+  - MED, fixed: the Save button was enabled, and said nothing, while the new check read the event, so a second click sent the save twice (two audit rows, a second status notice, a webinar retime answered as failed). It is disabled from the first click.
+  - LOW, fixed: after a save the baseline is read again before the button comes back, and a failed read compares nothing rather than asking about the person's own change; a refused save that stored part of itself (the attendee cap) is taken as the new baseline; the notice and the question no longer say "another screen" only (the Publish banner changes the status from this same screen); the notice goes with the page; the "QR beside it" advice is given only when moving the QR would widen the bars; the warning never reads "about 50mm" for a barcode under 50.
+  - LOW, in ROADMAP: the check is a read then a write, not one step; the Content page has the same whole-form save; barcodes minted before March 2026 are longer than the 50mm rule assumes.
 
 ### Badges: the Badge card is grouped, with a live preview, and organisation and country have their own sizes (November 27, 2026)
 

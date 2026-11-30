@@ -372,14 +372,14 @@ describe("barcode / DTCM QR arrangement", () => {
   it("costs the barcode the QR plus the gap, NOT half the width", () => {
     // Worth stating as a number, because "side by side halves the barcode" is
     // the intuitive guess and it is wrong: the QR is 40pt square, so a default
-    // 4in badge goes from ~80mm of bars to ~64mm, which is still above the
-    // ~60mm a desk scanner wants. The cost is real but small.
+    // 4in badge's barcode row goes from ~80mm to ~64mm, which is still above
+    // the ~50mm a desk scanner wants. The cost is real but small.
     expect(ptToMm(barcodeWidthPt(DEFAULT_BADGE_LAYOUT, true))).toBeCloseTo(80.4, 1);
     expect(ptToMm(barcodeWidthPt(sideBySide, true))).toBeCloseTo(63.5, 1);
   });
 
   it("the width warning follows the arrangement", () => {
-    // The default 4in badge survives side-by-side with ~3mm to spare. The
+    // The default 4in badge survives side-by-side with ~13mm to spare. The
     // arrangement matters at sizes where stacked is still fine and side by
     // side is not — that band is exactly what the warning exists to catch.
     const narrow = (l: BadgeLayout): BadgeLayout => ({ ...l, widthPt: mmToPt(75) });

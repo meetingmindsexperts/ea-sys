@@ -54,6 +54,15 @@ From the review of `{{profileFormLink}}` (cc58509fc, Nov 27, 2026):
 8. **LOW: the editor accepts `{{profileFormLink}}` (and `{{honorarium}}`) in every built-in template sent from Communications**, eleven of them, while only the speaker ones fill it; in the others each email is refused as it is built, loudly. `BUILT_IN_BULK_TOKEN_KEYS` is one list for all of them; a per-audience list would close it.
 9. **LOW: the agreement and presenter-agreement detectors have the gap the profile form link's had** (`templateUsesAgreementBlock`, `templateUsesPresenterAgreementLink`): a token typed with spaces in a typed email is not seen and renders empty. Saved templates are normalised on save. Fix: `normalizeTemplateTokens` before the test, as `templateUsesRsvpToken` and `profileFormLinkForSend` do.
 
+## Settings: what the stale-screen check does not cover (recorded Nov 30, 2026): not started
+
+The event Settings page asks before a save undoes a change made since the page was opened (`src/lib/settings-staleness.ts`, CHANGELOG Nov 30, 2026). Left by its review (380134f18), all LOW:
+
+- **It is a read then a write, not one step.** Two people saving within the same few hundred milliseconds both pass, and a failed read lets the save through unchecked. Closing it means the PUT carrying what the screen loaded (a version, or the owned slice) and the server refusing on a mismatch.
+- **The event Content page saves its whole form from one load** (`content/page.tsx`, eleven columns) with no check, and so does any other page that PUTs the event from a form. The same helper would cover them.
+- **No test pins that each save on the Settings page calls `okToSave`**: a fourth save path added later would be uncovered. A source test over the page's PUTs would do.
+- **Barcodes minted before March 23, 2026** (`QR-{13 digits}-{7 characters}`, 299 modules; about 2,800 stored, a handful on events still to come) and serials of five digits or more are longer than the 200 modules the badge's 50mm scan line assumes, so a narrowed barcode on such an event can pass the warning and be too fine. The older 60mm line did not cover them either. Fix: measure the event's longest code, or warn when the event holds old-format codes.
+
 ## Badge card: what the Nov 27 reviews left (recorded Nov 27, 2026): not started
 
 The "too narrow to scan" warning that led this section was fixed on Nov 30, 2026: it measures the bars as they print, against 50mm (CHANGELOG). Still open, all LOW:

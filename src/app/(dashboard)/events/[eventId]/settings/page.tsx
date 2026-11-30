@@ -721,19 +721,28 @@ export default function EventSettingsPage() {
     if (!loaded || !current || !changedElsewhere(loaded, current, body)) return true;
     console.warn("settings:save-over-newer-settings", { eventId });
     const overwrite = window.confirm(
-      "Someone changed these settings on another screen after this page was opened.\n\n" +
-        "Saving now puts back what is on YOUR screen and undoes their change.\n\n" +
-        "OK: save anyway.\nCancel: do not save, so you can load their change first.",
+      "These settings were changed after this page was opened: on another screen, or by another action on this event (such as Publish).\n\n" +
+        "Saving now puts back what is on THIS screen and undoes that change.\n\n" +
+        "OK: save anyway.\nCancel: do not save, so you can load the change first.",
     );
     if (!overwrite) showStaleSettingsNotice();
     return overwrite;
   };
 
+  /**
+   * A refused save can still have stored part of itself (the attendee cap is
+   * written before the later checks): take the server's state as the new
+   * baseline, so the next save is not asked about this person's own change.
+   */
+  const rebaseAfterRefusal = async () => {
+    loadedEventRef.current = (await fetchCurrentEvent()) ?? loadedEventRef.current;
+  };
+
   const showStaleSettingsNotice = () =>
-    toast.warning("These settings were changed on another screen", {
+    toast.warning("These settings were changed since this page was opened", {
       id: STALE_SETTINGS_TOAST,
       duration: Infinity,
-      description: "This page shows older values. Load the latest before changing anything; what you typed here will be replaced.",
+      description: "On another screen, or by another action on this event. This page shows older values: load the latest before changing anything; what you typed here will be replaced.",
       action: { label: "Load latest", onClick: () => void fetchEvent() },
     });
 
@@ -747,9 +756,19 @@ export default function EventSettingsPage() {
       const current = await fetchCurrentEvent();
       // Judged over everything this page can save, on the copy loaded at the START of the read.
       const owned = { ...generalFormData, ...brandingSettings, ...buildSettingsPayload() };
-      if (current && loadedEventRef.current === loaded && changedElsewhere(loaded, current, owned)) showStaleSettingsNotice();
+      if (current && onPageRef.current && loadedEventRef.current === loaded && changedElsewhere(loaded, current, owned)) showStaleSettingsNotice();
     };
   });
+  // The notice belongs to this page: it goes when the page does, and a check
+  // still in flight then says nothing on the next page.
+  const onPageRef = useRef(true);
+  useEffect(() => {
+    onPageRef.current = true;
+    return () => {
+      onPageRef.current = false;
+      toast.dismiss(STALE_SETTINGS_TOAST);
+    };
+  }, []);
   useEffect(() => {
     let last = 0;
     const onReturn = () => {
@@ -806,8 +825,13 @@ export default function EventSettingsPage() {
           endDate: fromDatetimeLocal(generalFormData.endDate),
           ...extra,
     };
-    if (!(await okToSave(body))) return;
+    // Disabled from the first click: the check is a network read, and a
+    // second click during it sent the save twice (review of 380134f1).
     setSaving(true);
+    if (!(await okToSave(body))) {
+      setSaving(false);
+      return;
+    }
     try {
       const res = await fetch(`/api/events/${eventId}`, {
         method: "PUT",
@@ -870,9 +894,14 @@ export default function EventSettingsPage() {
         // What this event's forms ask may have changed: the desk and the pickers must not keep the old rules.
         queryClient.invalidateQueries({ queryKey: PUBLIC_FIELDS_KEY });
         }
-        fetchEvent();
+        // The baseline moves with the save. Until it is read again nothing is
+        // compared, so a failed read cannot make the next save ask about this
+        // person's own change.
+        loadedEventRef.current = null;
+        await fetchEvent();
       } else {
         const data = await res.json().catch(() => ({}));
+        await rebaseAfterRefusal();
         // Offer the postponement shift exactly once: never when THIS request
         // already carried shiftSchedule (a second refusal means the event got
         // shorter too, which the message explains), and only when the start
@@ -1101,8 +1130,13 @@ export default function EventSettingsPage() {
 
   const handleSaveSettings = async () => {
     const body = buildSettingsPayload();
-    if (!(await okToSave(body))) return;
+    // Disabled from the first click: the check is a network read, and a
+    // second click during it sent the save twice (review of 380134f1).
     setSaving(true);
+    if (!(await okToSave(body))) {
+      setSaving(false);
+      return;
+    }
     try {
       const res = await fetch(`/api/events/${eventId}`, {
         method: "PUT",
@@ -1115,9 +1149,14 @@ export default function EventSettingsPage() {
         queryClient.invalidateQueries({ queryKey: queryKeys.event(eventId) });
         // What this event's forms ask may have changed: the desk and the pickers must not keep the old rules.
         queryClient.invalidateQueries({ queryKey: PUBLIC_FIELDS_KEY });
-        fetchEvent();
+        // The baseline moves with the save. Until it is read again nothing is
+        // compared, so a failed read cannot make the next save ask about this
+        // person's own change.
+        loadedEventRef.current = null;
+        await fetchEvent();
       } else {
         const data = await res.json().catch(() => ({}));
+        await rebaseAfterRefusal();
         toast.error(data.error || "Failed to save settings");
       }
     } catch (error) {
@@ -1140,8 +1179,13 @@ export default function EventSettingsPage() {
           emailFromName: brandingSettings.emailFromName || null,
           emailCcAddresses: brandingSettings.emailCcAddresses,
     };
-    if (!(await okToSave(body))) return;
+    // Disabled from the first click: the check is a network read, and a
+    // second click during it sent the save twice (review of 380134f1).
     setSaving(true);
+    if (!(await okToSave(body))) {
+      setSaving(false);
+      return;
+    }
     try {
       const res = await fetch(`/api/events/${eventId}`, {
         method: "PUT",
@@ -1152,9 +1196,14 @@ export default function EventSettingsPage() {
       if (res.ok) {
         toast.success("Branding settings saved");
         queryClient.invalidateQueries({ queryKey: queryKeys.event(eventId) });
-        fetchEvent();
+        // The baseline moves with the save. Until it is read again nothing is
+        // compared, so a failed read cannot make the next save ask about this
+        // person's own change.
+        loadedEventRef.current = null;
+        await fetchEvent();
       } else {
         const data = await res.json().catch(() => ({}));
+        await rebaseAfterRefusal();
         toast.error(data.error || "Failed to save branding settings");
       }
     } catch (error) {
@@ -2292,7 +2341,8 @@ export default function EventSettingsPage() {
                         This barcode may be too narrow to scan.
                       </span>{" "}
                       It prints about{" "}
-                      {Math.round(
+                      {/* Rounded down, so it never reads as the 50 it is under. */}
+                      {Math.floor(
                         ptToMm(
                           printedBarcodeWidthPt(previewBadgeLayout, generalFormData.requiresDtcmBarcode),
                         ),
@@ -2302,7 +2352,9 @@ export default function EventSettingsPage() {
                         // The organiser's width counts only when it is what narrows the bars.
                         printedBarcodeWidthPt(previewBadgeLayout, generalFormData.requiresDtcmBarcode) <
                           printedBarcodeWidthPt({ ...previewBadgeLayout, barcodeMaxWidthPt: null }, generalFormData.requiresDtcmBarcode),
-                        generalFormData.requiresDtcmBarcode && badgeLayout.barcodeArrangement === "side-by-side",
+                        // The QR beside it counts only when moving it below would widen the bars.
+                        printedBarcodeWidthPt(previewBadgeLayout, generalFormData.requiresDtcmBarcode) <
+                          printedBarcodeWidthPt({ ...previewBadgeLayout, barcodeArrangement: "stacked" }, generalFormData.requiresDtcmBarcode),
                       )}
                     </div>
                   )}

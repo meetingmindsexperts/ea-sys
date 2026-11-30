@@ -654,6 +654,11 @@ export function printedBarcodeWidthPt(layout: BadgeLayout, hasDtcm = false): num
  * against that rule's own figure. An event printed and scanned 55mm barcodes
  * for two days in November 2026.
  *
+ * Not every stored code is that shape (review of 380134f1): one minted before
+ * March 23, 2026 (`QR-{13 digits}-{7 characters}`) is 299 modules, and a serial
+ * of five digits or more adds a few. Those need more width than this line
+ * allows for, as they did under the old one; ROADMAP has it.
+ *
  * This is a WARNING, never a block. An organiser who prints a test badge and
  * finds it scans fine on their hardware knows more than this constant does.
  */
