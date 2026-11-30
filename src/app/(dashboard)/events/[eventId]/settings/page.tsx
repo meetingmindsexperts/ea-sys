@@ -16,7 +16,7 @@ import { ZoomSettingsCard } from "@/components/zoom/zoom-settings-card";
 import { SpeakerAgreementTemplateCard } from "@/components/events/speaker-agreement-template-card";
 import { GroupRateLinks } from "@/components/events/group-rate-links";
 import { EventSlugField } from "@/components/events/event-slug-field";
-import { isWebinar } from "@/lib/webinar";
+import { isWebinar, readWebinarSettings } from "@/lib/webinar";
 import { localDateTimeInTz, resolveTimezone, tzLabel, wallTimeInTzToIso } from "@/lib/event-time";
 import { readRegistrationClosesAt, REGISTRATION_CLOSES_AT_SETTING } from "@/lib/registration-closure";
 import { RegistrationCloseDate } from "./registration-close-date";
@@ -1445,6 +1445,25 @@ export default function EventSettingsPage() {
                     </Select>
                   </div>
                 </div>
+                {/* Shown, never editable: the source is chosen when the webinar is created
+                    (video-source.ts), because its Zoom webinar is made, or not, in that moment. */}
+                {isWebinar(event) && (
+                  <div className="space-y-2">
+                    <Label htmlFor="videoSource">Video source</Label>
+                    <Input
+                      id="videoSource"
+                      disabled
+                      value={
+                        readWebinarSettings(event.settings)?.source === "external"
+                          ? "A partner streams from their own platform"
+                          : "Our Zoom webinar"
+                      }
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Chosen when the webinar was created. It cannot be changed afterwards.
+                    </p>
+                  </div>
+                )}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="tag">Tag</Label>

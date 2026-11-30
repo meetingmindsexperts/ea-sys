@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Settings: a webinar's video source is shown, greyed out (November 30, 2026)
+
+Owner: "check why video source is not visible here, it should be visible and greyed out since we cannot edit it". It was never shown on Settings: the source ("Our Zoom webinar" or "A partner streams from their own platform") is chosen on the new-event form and after that could be read only from the Webinar Console's cards. The General tab's "Type and status" section now shows it for a webinar, disabled, with "Chosen when the webinar was created. It cannot be changed afterwards." It reads `settings.webinar.source` through `readWebinarSettings` (the page is a client component, and `video-source.ts` imports the database). Nothing saves it: the field is not part of the form's data. Checked in the browser on a Zoom webinar, a partner webinar and a conference (not shown). The user guide's partner stream steps say where to look.
+
 ### Settings: a screen opened earlier asks before undoing a colleague's change, and the badge's scan warning measures the bars (November 30, 2026)
 
 Reported from the 4th GCC Hematology Hub (Nov 28 and 29): "the barcode is not syncing properly, settings saved are being reverted, and onsite printing works differently".
