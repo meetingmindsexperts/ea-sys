@@ -46,7 +46,11 @@ fi
 BACKUP="$BACKUP_DIR/ea-sys-nginx-before-timing.$(date +%Y%m%d%H%M%S)"
 cp -p "$LIVE" "$BACKUP"
 # Written through the existing file, so its owner, mode and the sites-enabled link stay.
-cat "$NEW" > "$LIVE"
+if ! cat "$NEW" > "$LIVE"; then
+  cat "$BACKUP" > "$LIVE" || true
+  echo "Could not write $LIVE (disk full?). The old file was put back from $BACKUP: check it before anything else."
+  exit 1
+fi
 
 if ! nginx -t; then
   cat "$BACKUP" > "$LIVE"

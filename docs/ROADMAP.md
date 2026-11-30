@@ -54,6 +54,17 @@ From the review of `{{profileFormLink}}` (cc58509fc, Nov 27, 2026):
 8. **LOW: the editor accepts `{{profileFormLink}}` (and `{{honorarium}}`) in every built-in template sent from Communications**, eleven of them, while only the speaker ones fill it; in the others each email is refused as it is built, loudly. `BUILT_IN_BULK_TOKEN_KEYS` is one list for all of them; a per-audience list would close it.
 9. **LOW: the agreement and presenter-agreement detectors have the gap the profile form link's had** (`templateUsesAgreementBlock`, `templateUsesPresenterAgreementLink`): a token typed with spaces in a typed email is not seen and renders empty. Saved templates are normalised on save. Fix: `normalizeTemplateTokens` before the test, as `templateUsesRsvpToken` and `profileFormLinkForSend` do.
 
+## Request timing log: what the Nov 30 review left (recorded Nov 30, 2026): not started
+
+The nginx timing log (`deploy/nginx.conf`, group `ea-sys/nginx-timing`; CHANGELOG Nov 30, 2026).
+
+- **MED, size during a large webinar.** Attendee pages poll: chat every 3 seconds per viewer, the session every 15 to 20, presence every 30 to 40. The reviewer's estimate for 1,000 viewers is about 25,000 lines a minute, roughly 250 MB an hour, on disk and into CloudWatch, on top of the stock access.log that already writes the same requests. The disk was 58% of 50 GB on Nov 30, and both files rotate daily, so it is growth, not a danger at today's audiences. The lever if it becomes one: log the poll routes only when they are slow (a `map` on `$request_time`), or sample them (`split_clients`).
+- **LOW, the two queries are unproven.** `infra/cloudwatch/README.md`'s queries were written before any line existed. Whether `sort rt desc` sorts a parsed field as a number is the open point; run both on real lines and fix the guide.
+- **LOW, wrap the queries in a command.** `npm run prod:slow`, like `prod:diagnose`, once the queries are proven.
+- **LOW, the timestamp assumes the server's clock is UTC**, as the nginx error log's entry already does.
+- **LOW, what leaves the server.** Addresses, ids and event addresses go to CloudWatch for 30 days, and so does whatever path text a scanner sends.
+- **Housekeeping.** Delete `deploy/apply-nginx-timing.sh` once `npm run nginx:drift` says identical, and move the "last verified identical" date in `deploy/NGINX.md`.
+
 ## Settings: what the stale-screen check does not cover (recorded Nov 30, 2026): not started
 
 The event Settings page asks before a save undoes a change made since the page was opened (`src/lib/settings-staleness.ts`, CHANGELOG Nov 30, 2026). Left by its review (380134f18), all LOW:
