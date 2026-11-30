@@ -2,7 +2,7 @@
 
 The production site config is **`deploy/nginx.conf`**. It is a byte-for-byte copy
 of the live file on the box, `/etc/nginx/sites-available/ea-sys`, plus a header.
-There is no other nginx file in this repo. Last verified identical: 23 Nov 2026.
+There is no other nginx file in this repo. Last verified identical: 30 Nov 2026.
 
 ## Who reads it
 
@@ -42,9 +42,10 @@ Run the drift check after any Certbot run too. Exit codes: 0 identical, 1 drift,
   written as `<token>`. The CloudWatch agent ships it as `ea-sys/nginx-timing`
   (queries in `infra/cloudwatch/README.md`); the stock logrotate rule for
   `/var/log/nginx/*.log` rotates it. **This one went repo first**: the block was
-  written here and put on the box by `deploy/apply-nginx-timing.sh`, which keeps
-  the old file, runs `nginx -t` and restores it on a refusal. Delete that script
-  once `npm run nginx:drift` says identical. To undo: remove the block from
+  written here and put on the box by a one-off script (backup, `nginx -t`,
+  restore on a refusal), deleted once `npm run nginx:drift` said identical the
+  same day. The old live file is on the box at
+  `/root/ea-sys-nginx-before-timing.20261130111209`. To undo: remove the block from
   "Request timing" to the `access_log` line, `nginx -t`, reload.
 - **23 Nov 2026: HTTP/2 on, and the per-address limit raised from 100 to 300.**
   The site served HTTP/1.1, where a browser makes six requests at a time; a

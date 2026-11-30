@@ -374,7 +374,9 @@ parse @message "* * * * rt=* urt=* bytes=* ip=*" as at, status, method, path, rt
 
 One person's slow morning: add `| filter ip = "..."` after the `parse` line, or `| filter path like "/dashboard"`.
 
-To roll it out on a server: `sudo bash deploy/apply-nginx-timing.sh` (once, for the nginx block), then `bash infra/cloudwatch/setup.sh` (for the agent).
+Both queries were run on the first real lines on Nov 30, 2026; `sort rt desc` sorts as a number. `/health` is most of the lines: Route 53's health check asks it every 30 seconds from about fifteen places. Add `| filter path != "/health"` to leave it out.
+
+On a rebuilt server the nginx block comes with `deploy/nginx.conf`; run `bash infra/cloudwatch/setup.sh` for the agent.
 
 ## App not loading: diagnose in minutes
 
