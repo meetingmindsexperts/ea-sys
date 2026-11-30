@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### An assistant's wrong event id is a warning, not an error (November 30, 2026)
+
+Owner, on the day's list of weak spots: "do 4". The only caller mistake standing in production's error list was the assistant door's "Event X not found or access denied": four in the log's 30 days, each an assistant passing an event's web address or code ("BIGSKY2027", "MEHF2027") where the event's id belongs. `getOrgIdSecure` in `register-mcp-tools.ts` now throws a `McpCallerError`, which the tool wrapper logs as the warning "MCP tool refused"; anything else a tool throws is still the error "MCP tool failed". The refusal the assistant reads now ends "eventId is the event's id (the "id" that list_events returns), not its name, code or web address", so it can correct itself in the same conversation. Two tests: the unknown event is a warning and never an error, and a tool that throws is still an error.
+
+Not done, offered: accepting an event's web address in place of its id, which would make these calls succeed instead of being refused.
+
 ### Every request's time is recorded (November 30, 2026)
 
 Owner: "we need to work on strengthening the system", and of four places to start chose "see problems first". The trigger was a dashboard that "sometimes takes 3 seconds": its five queries take under 10 ms on production, the server's CPU averaged 5%, cold pages and the JavaScript tested fast, and the 3 seconds could not be found, because nothing on the server recorded how long a request took.

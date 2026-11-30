@@ -81,6 +81,15 @@ async function runTool(name: string, input: Record<string, unknown>, ctx: AgentC
 }
 
 /**
+ * A refusal that is the CALLER's mistake, not a fault of ours: an event id
+ * that names nothing in this organisation. Logged as a warning (Nov 30, 2026).
+ * Every such refusal in production's log was an assistant passing an event's
+ * web address or code ("MEHF2027") where its id belongs, and each one stood in
+ * the error list beside real failures.
+ */
+class McpCallerError extends Error {}
+
+/**
  * Resolve orgId from eventId AND verify it matches the authenticated org.
  * Prevents cross-org data access via MCP.
  */
@@ -89,7 +98,11 @@ async function getOrgIdSecure(eventId: string, authenticatedOrgId: string): Prom
     where: { id: eventId, organizationId: authenticatedOrgId },
     select: { organizationId: true },
   });
-  if (!event) throw new Error(`Event ${eventId} not found or access denied`);
+  if (!event) {
+    throw new McpCallerError(
+      `Event ${eventId} not found or access denied. eventId is the event's id (the "id" that list_events returns), not its name, code or web address.`,
+    );
+  }
   return event.organizationId;
 }
 
@@ -126,8 +139,9 @@ export function registerAllMcpTools(
 
   // Wraps every tool callback so thrown errors become MCP-protocol `isError`
   // responses with the real message instead of the SDK's generic
-  // "Tool execution failed". Every failure is also logged at error level so we
-  // have a server-side trace to correlate against.
+  // "Tool execution failed". Every failure is also logged, so we have a
+  // server-side trace to correlate against: at error level, except a refusal
+  // that is the caller's own mistake (McpCallerError), which is a warning.
   async function safeTool(
     name: string,
     run: () => Promise<string>,
@@ -141,7 +155,8 @@ export function registerAllMcpTools(
       return { content: [{ type: "text" as const, text }] };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      apiLogger.error({ msg: "MCP tool failed", tool: name, organizationId, err: message });
+      if (err instanceof McpCallerError) apiLogger.warn({ msg: "MCP tool refused", tool: name, organizationId, err: message });
+      else apiLogger.error({ msg: "MCP tool failed", tool: name, organizationId, err: message });
       return {
         content: [{ type: "text" as const, text: `Error: ${message}` }],
         isError: true,

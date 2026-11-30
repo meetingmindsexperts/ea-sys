@@ -23,6 +23,7 @@ vi.mock("@/lib/agent/event-tools", () => ({
 
 import { collectToolsForActor, inputSchemaFromShape, toAnthropicTool } from "@/lib/agent/tool-registry";
 import { z } from "zod";
+import { apiLogger } from "@/lib/logger";
 
 const actor = (role: string) => ({ userId: "u1", role, fromApiKey: false });
 const collect = (role: string, source: "agent" | "mcp" = "agent") =>
@@ -100,6 +101,28 @@ describe("collectToolsForActor", () => {
     expect(out.isError).toBe(true);
     expect(out.text).toMatch(/not found or access denied/);
     expect(mockExec).not.toHaveBeenCalled();
+  });
+
+  // Nov 30, 2026: an assistant passed "BIGSKY2027", the event's web address,
+  // and the refusal stood in production's error list beside real failures.
+  it("logs an unknown event as a warning that says what an event id is, never as an error", async () => {
+    vi.mocked(apiLogger.warn).mockClear();
+    vi.mocked(apiLogger.error).mockClear();
+    mockEventFindFirst.mockResolvedValue(null);
+    const track = collect("ADMIN").find((t) => t.name === "create_track")!;
+    const out = await track.run({ eventId: "BIGSKY2027", name: "T" });
+    expect(out.text).toMatch(/the "id" that list_events returns/);
+    expect(apiLogger.warn).toHaveBeenCalledWith(expect.objectContaining({ msg: "MCP tool refused", tool: "create_track" }));
+    expect(apiLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("still logs a tool that throws as an error", async () => {
+    vi.mocked(apiLogger.error).mockClear();
+    mockExec.mockRejectedValue(new Error("database is down"));
+    const track = collect("ADMIN").find((t) => t.name === "create_track")!;
+    const out = await track.run({ eventId: "ev1", name: "T" });
+    expect(out.isError).toBe(true);
+    expect(apiLogger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "MCP tool failed", tool: "create_track", err: "database is down" }));
   });
 
   it("validates the model's input the way the SDK would", async () => {
