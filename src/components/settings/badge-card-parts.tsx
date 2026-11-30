@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useBadgeLastChange } from "@/hooks/use-api";
+import { useCan } from "@/hooks/use-can";
 import { cn, formatDateTime } from "@/lib/utils";
 
 /**
@@ -21,10 +22,13 @@ import { cn, formatDateTime } from "@/lib/utils";
  * is saved at that moment, for everyone, so the person about to print (or to
  * change something) needs to see that a colleague has just changed it.
  * Nothing is shown while it loads, when it cannot be read, or when the event's
- * badge has never been changed.
+ * badge has never been changed. Asked only for someone who may print badges
+ * (the route's key): a role that edits settings without it would be refused,
+ * and logged, on every load.
  */
 export function BadgeLastChange({ eventId }: { eventId: string }) {
-  const { data } = useBadgeLastChange(eventId);
+  const mayPrint = useCan("registrations.badges.print", eventId) === "allowed";
+  const { data } = useBadgeLastChange(eventId, mayPrint);
   const change = data?.lastChange;
   if (!change) return null;
   return (

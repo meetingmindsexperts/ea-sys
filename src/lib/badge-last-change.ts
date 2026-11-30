@@ -24,16 +24,19 @@ function badgeAsRead(changes: unknown): string | null {
 }
 
 /**
- * The save that last changed the badge, from an event's saves NEWEST FIRST.
- * `historyComplete`: the rows reach back to the event's first save, so the
- * oldest one that carried a badge set it. When they do not and every save in
- * hand carries the same badge, the answer is not in hand: null.
+ * The save that last changed the badge, from an event's saves NEWEST FIRST,
+ * or null when no save in hand differs from the one before it.
+ *
+ * The OLDEST save is never the answer on its own (review of 3fb2cbdd): it is
+ * only the first time anyone pressed Save on Settings, usually for something
+ * else, with the badge as it was loaded. On 22 of the 25 events that had such
+ * a save it would have named a person against a badge still at its defaults,
+ * and on a cloned event (the badge is copied, the history is not) the first
+ * save on event day would have read as a change made just now.
  */
-export function lastBadgeChange<T extends { changes: unknown }>(newestFirst: readonly T[], historyComplete: boolean): T | null {
+export function lastBadgeChange<T extends { changes: unknown }>(newestFirst: readonly T[]): T | null {
   const saves = newestFirst
     .map((row) => ({ row, badge: badgeAsRead(row.changes) }))
     .filter((save) => save.badge !== null);
-  const changed = saves.find((save, i) => i < saves.length - 1 && save.badge !== saves[i + 1].badge);
-  if (changed) return changed.row;
-  return historyComplete ? (saves.at(-1)?.row ?? null) : null;
+  return saves.find((save, i) => i < saves.length - 1 && save.badge !== saves[i + 1].badge)?.row ?? null;
 }

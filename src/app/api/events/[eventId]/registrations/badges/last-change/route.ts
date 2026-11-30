@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { findGatedEvent } from "@/lib/tenant/event-tenant";
@@ -19,8 +20,13 @@ interface RouteParams {
   params: Promise<{ eventId: string }>;
 }
 
-/** Saves looked back over. An event's badge is settled in a few dozen saves; beyond this the card says nothing. */
-const SAVES_READ = 60;
+/**
+ * Settings saves looked back over. Only saves that carried the badge group are
+ * read (the event's other saves, such as CME, staff and the assistant's, write
+ * rows of the same kind and would crowd them out), so this is forty Settings
+ * saves in which the badge never changed before the card says nothing.
+ */
+const SAVES_READ = 40;
 
 export async function GET(_req: Request, { params }: RouteParams) {
   try {
@@ -44,12 +50,12 @@ export async function GET(_req: Request, { params }: RouteParams) {
         }
 
         const saves = await db.auditLog.findMany({
-          where: { eventId, entityType: "Event", action: "UPDATE" },
+          where: { eventId, entityType: "Event", action: "UPDATE", changes: { path: ["settings", "badge"], not: Prisma.AnyNull } },
           orderBy: { createdAt: "desc" },
           take: SAVES_READ,
           select: { createdAt: true, changes: true, user: { select: { firstName: true, lastName: true } } },
         });
-        const change = lastBadgeChange(saves, saves.length < SAVES_READ);
+        const change = lastBadgeChange(saves);
 
         return NextResponse.json({
           lastChange: change

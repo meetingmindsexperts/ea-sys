@@ -342,14 +342,14 @@ export function useEvent(eventId: string) {
 }
 
 /** Who last changed the event's badge settings, and when (the Settings Badge card). */
-export function useBadgeLastChange(eventId: string) {
+export function useBadgeLastChange(eventId: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.badgeLastChange(eventId),
     queryFn: () =>
       fetchApi<{ lastChange: { at: string; by: string | null } | null }>(
         `/api/events/${eventId}/registrations/badges/last-change`,
       ),
-    enabled: !!eventId,
+    enabled: !!eventId && enabled,
     // Never an old answer: it is there to show a change made a minute ago.
     staleTime: 0,
   });
