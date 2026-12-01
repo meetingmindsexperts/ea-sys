@@ -168,7 +168,7 @@ const CALLER_LANED: Record<string, [count: number, why: string]> = {
 /** The same list for the six tables of step 5 (Event RLS, Nov 17 2026). */
 const SIX_CALLER_LANED: Record<string, [count: number, why: string]> = {
   "src/lib/agent/tools/communications.ts": [4, "An agent / MCP tool: every tool runs inside safeTool's lane (register-mcp-tools.ts)."],
-  "src/lib/email-template-create.ts": [4, "Called by the email template routes and the agent tools, each inside the organisation's lane."],
+  "src/lib/email-template-create.ts": [8, "Called by the email template routes and the agent tools, each inside the organisation's lane (the rename, Dec 1, 2026, by the editor's PUT; its write is in tenantTransaction)."],
   "src/lib/email-template-reset.ts": [2, "Called by the email template route and the agent tool, each inside the organisation's lane."],
   "src/lib/email.ts": [1, "getEventTemplate: 25 callers traced on Nov 17, 2026, each inside the event's organisation's lane."],
   "src/lib/event-stats.ts": [2, "The stats refresh and its read: 39 callers, each inside the event's lane (its counts are of policied tables)."],

@@ -8,9 +8,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Prisma } from "@prisma/client";
 
 const { mockDb } = vi.hoisted(() => ({
-  mockDb: { emailTemplate: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() } },
+  mockDb: {
+    emailTemplate: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    scheduledEmail: { findMany: vi.fn(), update: vi.fn() },
+  },
 }));
-vi.mock("@/lib/db", () => ({ db: mockDb }));
+// The transaction runs its callback on the same mock, so a test sees every write it makes.
+vi.mock("@/lib/db", () => ({ db: mockDb, tenantTransaction: (fn: (tx: typeof mockDb) => unknown) => fn(mockDb) }));
 vi.mock("@/lib/logger", () => ({ apiLogger: { error: vi.fn(), info: vi.fn(), warn: vi.fn(), debug: vi.fn() } }));
 
 import {
@@ -20,8 +24,10 @@ import {
   copySlug,
   createCustomEmailTemplate,
   duplicateEmailTemplate,
+  renameCustomEmailTemplate,
   slugifyTemplateName,
 } from "@/lib/email-template-create";
+import { slugifyTemplateName as pageSlugRule } from "@/lib/email-template-slugs";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -221,5 +227,111 @@ describe("copySlug and copyName", () => {
     expect(s).not.toContain("--");
     expect(copyName("Welcome", 1)).toBe("Welcome (copy)");
     expect(copyName("x".repeat(250), 3).length).toBe(200);
+  });
+});
+
+// Dec 1, 2026. Owner: "give an option to edit the name of the custom email
+// template and auto generate slug based on name"; asked how a rename should
+// treat the slug: "Slug follows the name, safely". The slug is the key a
+// scheduled send finds its template by, so the rename moves both together.
+describe("renameCustomEmailTemplate", () => {
+  const row = {
+    id: "tpl-1", eventId: "ev1", slug: "faculty-welcome", name: "Faculty welcome", subject: "Hi", htmlContent: "<p>x</p>",
+    textContent: null, isActive: true, createdAt: new Date("2026-11-01T00:00:00Z"), updatedAt: new Date("2026-11-01T00:00:00Z"),
+  };
+  const rename = (name: string) => renameCustomEmailTemplate({ eventId: "ev1", templateId: "tpl-1", name });
+
+  beforeEach(() => {
+    mockDb.emailTemplate.findFirst.mockResolvedValue(row);
+    mockDb.emailTemplate.updateMany.mockResolvedValue({ count: 1 });
+    mockDb.emailTemplate.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...row, ...data }));
+    mockDb.scheduledEmail.findMany.mockResolvedValue([]);
+    mockDb.scheduledEmail.update.mockResolvedValue({});
+  });
+
+  it("the page and the server turn a name into a slug by one rule", () => {
+    expect(pageSlugRule).toBe(slugifyTemplateName);
+  });
+
+  it("moves the name and the slug in one guarded write", async () => {
+    const result = await rename("  Speaker Briefing (Day 1)  ");
+    expect(result).toMatchObject({
+      ok: true, slugChanged: true, previous: { name: "Faculty welcome", slug: "faculty-welcome" },
+      template: { id: "tpl-1", name: "Speaker Briefing (Day 1)", slug: "speaker-briefing-day-1" },
+    });
+    // Guarded on the slug that was read, and on the event.
+    expect(mockDb.emailTemplate.updateMany).toHaveBeenCalledWith({
+      where: { id: "tpl-1", eventId: "ev1", slug: "faculty-welcome" },
+      data: { name: "Speaker Briefing (Day 1)", slug: "speaker-briefing-day-1" },
+    });
+    expect(mockDb.emailTemplate.findFirst).toHaveBeenCalledWith({ where: { id: "tpl-1", eventId: "ev1" } });
+  });
+
+  it("moves every scheduled send of the event that names the old slug, keeping the rest of its settings", async () => {
+    mockDb.scheduledEmail.findMany.mockResolvedValue([
+      { id: "s1", status: "PENDING", filters: { templateSlug: "faculty-welcome", bcc: ["a@x.test"], status: "CONFIRMED" } },
+      { id: "s2", status: "FAILED", filters: { templateSlug: "faculty-welcome" } },
+      { id: "s3", status: "SENT", filters: { templateSlug: "faculty-welcome" } },
+    ]);
+    const result = await rename("Speaker briefing");
+    expect(mockDb.scheduledEmail.findMany).toHaveBeenCalledWith({
+      where: { eventId: "ev1", filters: { path: ["templateSlug"], equals: "faculty-welcome" } },
+      select: { id: true, filters: true, status: true },
+    });
+    expect(mockDb.scheduledEmail.update).toHaveBeenCalledTimes(3);
+    expect(mockDb.scheduledEmail.update).toHaveBeenCalledWith({
+      where: { id: "s1" },
+      data: { filters: { templateSlug: "speaker-briefing", bcc: ["a@x.test"], status: "CONFIRMED" } },
+    });
+    expect(result).toMatchObject({ ok: true, scheduledMoved: 3, scheduledWaiting: 1 });
+  });
+
+  it("a name that gives the same slug changes the label only, and the same name writes nothing", async () => {
+    const label = await rename("Faculty Welcome!");
+    expect(label).toMatchObject({ ok: true, slugChanged: false, scheduledMoved: 0, template: { name: "Faculty Welcome!", slug: "faculty-welcome" } });
+    expect(mockDb.emailTemplate.update).toHaveBeenCalledWith({ where: { id: "tpl-1" }, data: { name: "Faculty Welcome!" } });
+    expect(mockDb.emailTemplate.updateMany).not.toHaveBeenCalled();
+    expect(mockDb.scheduledEmail.findMany).not.toHaveBeenCalled();
+
+    mockDb.emailTemplate.update.mockClear();
+    expect(await rename("Faculty welcome")).toMatchObject({ ok: true, slugChanged: false });
+    expect(mockDb.emailTemplate.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a template that is not on the event, a built-in one, an empty name and a name with no letters", async () => {
+    mockDb.emailTemplate.findFirst.mockResolvedValueOnce(null);
+    expect(await rename("Anything")).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    mockDb.emailTemplate.findFirst.mockResolvedValueOnce({ ...row, slug: "speaker-invitation" });
+    expect(await rename("My invitation")).toMatchObject({ ok: false, code: "SYSTEM_TEMPLATE" });
+    expect(await rename("   ")).toMatchObject({ ok: false, code: "INVALID_NAME" });
+    expect(await rename("***")).toMatchObject({ ok: false, code: "INVALID_NAME" });
+    expect(await rename("x".repeat(201))).toMatchObject({ ok: false, code: "INVALID_NAME" });
+    expect(mockDb.emailTemplate.updateMany).not.toHaveBeenCalled();
+    expect(mockDb.emailTemplate.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a name whose slug is a built-in template's: the template would turn into one and vanish from the custom list", async () => {
+    expect(await rename("Registration Confirmation")).toMatchObject({ ok: false, code: "SLUG_RESERVED" });
+    expect(mockDb.emailTemplate.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a name another template on the event already has, at the check and at the unique index", async () => {
+    mockDb.emailTemplate.findUnique.mockResolvedValueOnce({ id: "tpl-other" });
+    expect(await rename("Speaker briefing")).toMatchObject({ ok: false, code: "SLUG_TAKEN" });
+    expect(mockDb.emailTemplate.findUnique).toHaveBeenCalledWith({ where: { eventId_slug: { eventId: "ev1", slug: "speaker-briefing" } }, select: { id: true } });
+    expect(mockDb.emailTemplate.updateMany).not.toHaveBeenCalled();
+
+    mockDb.emailTemplate.updateMany.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "x" }),
+    );
+    expect(await rename("Speaker briefing")).toMatchObject({ ok: false, code: "SLUG_TAKEN" });
+  });
+
+  it("a rename that lost a race changes nothing: no scheduled send is moved", async () => {
+    mockDb.emailTemplate.updateMany.mockResolvedValue({ count: 0 });
+    mockDb.scheduledEmail.findMany.mockResolvedValue([{ id: "s1", status: "PENDING", filters: { templateSlug: "faculty-welcome" } }]);
+    expect(await rename("Speaker briefing")).toMatchObject({ ok: false, code: "CHANGED_MEANWHILE" });
+    expect(mockDb.scheduledEmail.findMany).not.toHaveBeenCalled();
+    expect(mockDb.scheduledEmail.update).not.toHaveBeenCalled();
   });
 });

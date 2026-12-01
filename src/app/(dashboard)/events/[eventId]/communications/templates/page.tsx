@@ -33,7 +33,7 @@ import { ArrowLeft, Copy, Loader2, Mail, Pencil, Plus, Search, Trash2 } from "lu
 import { ReloadingSpinner } from "@/components/ui/reloading-spinner";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import { useEmailTemplates, useCreateEmailTemplate, useDeleteEmailTemplate, useDuplicateEmailTemplate } from "@/hooks/use-api";
-import { isCustomTemplateSlug } from "@/lib/email-template-slugs";
+import { isCustomTemplateSlug, slugifyTemplateName } from "@/lib/email-template-slugs";
 import { templateDescription } from "@/lib/email-template-registry";
 import { CUSTOM_TEMPLATE_VARIABLE_GROUPS } from "@/lib/email-token-map";
 import { cn } from "@/lib/utils";
@@ -49,14 +49,6 @@ type TemplateRow = {
 };
 
 type StatusFilter = "all" | "active" | "disabled";
-
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
 
 function TemplateCard({
   template,
@@ -201,7 +193,7 @@ export default function EmailTemplatesPage() {
       return;
     }
 
-    const slug = slugify(name);
+    const slug = slugifyTemplateName(name);
     if (!slug) {
       toast.error("Name must contain at least one alphanumeric character");
       return;
@@ -333,7 +325,7 @@ export default function EmailTemplatesPage() {
                 />
                 {newName.trim() && (
                   <p className="text-xs text-muted-foreground">
-                    Slug: <code className="rounded bg-muted px-1">{slugify(newName)}</code>
+                    Slug: <code className="rounded bg-muted px-1">{slugifyTemplateName(newName)}</code>
                   </p>
                 )}
               </div>

@@ -23,6 +23,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -32,6 +33,7 @@ import {
   RotateCcw,
   Copy,
   Mail,
+  Pencil,
   Trash2,
 } from "lucide-react";
 import { ReloadingSpinner } from "@/components/ui/reloading-spinner";
@@ -45,7 +47,7 @@ import {
 } from "@/hooks/use-api";
 import { EmailPreviewDialog } from "@/components/email-preview-dialog";
 import { openEmailPreviewWindow } from "@/lib/email-preview-window";
-import { isCustomTemplateSlug } from "@/lib/email-template-slugs";
+import { isCustomTemplateSlug, slugifyTemplateName } from "@/lib/email-template-slugs";
 import { normalizeTemplateTokens, unknownTemplateTokens } from "@/lib/template-tokens";
 import { toast } from "sonner";
 import { stripDocumentWrapper } from "@/lib/email-utils";
@@ -85,6 +87,9 @@ export default function EmailTemplateEditorPage() {
   const [lastSent, setLastSent] = useState<{ subject: string; htmlContent: string; textContent: string; isActive: boolean } | null>(null);
   // Key to force re-mount TiptapEditor when server data reloads
   const [editorKey, setEditorKey] = useState(0);
+  // Rename (a custom template only): the name typed in the dialog.
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
 
   // Re-initialize form when server data changes
   const serverUpdatedAt = data?.template?.updatedAt ?? null;
@@ -145,6 +150,22 @@ export default function EmailTemplateEditorPage() {
     setLastSent(sent);
     return updateMutation.mutateAsync({ templateId, data: sent });
   }, [updateMutation, templateId, subject, htmlContent, textContent, isActive]);
+
+  // A rename changes the name and, with it, the slug (the server writes both
+  // and moves scheduled sends). Offered only with nothing unsaved, so the
+  // screen IS the stored row: told to the sync as our own echo, and the
+  // editor is not remounted when the renamed row comes back.
+  const handleRename = useCallback(async () => {
+    setLastSent({ subject, htmlContent, textContent, isActive });
+    try {
+      await updateMutation.mutateAsync({ templateId, data: { name: renameValue.trim() } });
+      toast.success("Template renamed");
+      setRenameOpen(false);
+    } catch (err) {
+      setLastSent(null);
+      toast.error(err instanceof Error ? err.message : "Failed to rename template");
+    }
+  }, [updateMutation, templateId, renameValue, subject, htmlContent, textContent, isActive]);
 
   const handleSave = useCallback(async () => {
     try {
@@ -289,6 +310,9 @@ export default function EmailTemplateEditorPage() {
   // Same shared classifier as the list + send dialogs — Reset for system
   // defaults, Delete for organizer-created custom templates.
   const isSystemTemplate = !isCustomTemplateSlug(template.slug);
+  // The slug the typed name will get, by the rule the server applies.
+  const renameSlug = slugifyTemplateName(renameValue);
+  const renameReady = renameSlug !== "" && renameValue.trim() !== template.name;
 
   return (
     <div className="space-y-6">
@@ -306,6 +330,22 @@ export default function EmailTemplateEditorPage() {
               <Mail className="h-6 w-6 shrink-0 text-primary" />
               {template.name}
             </h1>
+            {canManage && !isSystemTemplate && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label="Rename template"
+                title={dirty ? "Save your changes first" : "Rename template"}
+                disabled={dirty}
+                onClick={() => {
+                  setRenameValue(template.name);
+                  setRenameOpen(true);
+                }}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+            )}
             {!isActive && <Badge variant="secondary">Disabled</Badge>}
           </div>
           <p className="text-muted-foreground text-sm">
@@ -552,6 +592,49 @@ export default function EmailTemplateEditorPage() {
       </div>
 
       {/* Preview Dialog */}
+      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename template</DialogTitle>
+            <DialogDescription>
+              The slug follows the name. Scheduled emails that use this template keep working; emails already sent stay in
+              the history under the old name.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="template-name">Name</Label>
+            <Input
+              id="template-name"
+              value={renameValue}
+              maxLength={200}
+              autoFocus
+              onChange={(e) => setRenameValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && renameReady) void handleRename();
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              {renameSlug ? (
+                <>
+                  Slug: <code className="rounded bg-muted px-1">{renameSlug}</code>
+                  {renameSlug === template.slug && " (unchanged)"}
+                </>
+              ) : (
+                "The name needs at least one letter or digit."
+              )}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRenameOpen(false)} disabled={updateMutation.isPending}>
+              Cancel
+            </Button>
+            <Button onClick={() => void handleRename()} disabled={!renameReady || updateMutation.isPending}>
+              {updateMutation.isPending ? "Renaming..." : "Rename"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <EmailPreviewDialog
         open={previewOpen}
         onOpenChange={setPreviewOpen}

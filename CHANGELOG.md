@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Email templates: a custom template can be renamed, and its slug follows the name (December 1, 2026)
+
+Owner: "give an option to edit the name of the custom email template and auto generate slug based on name"; asked how a rename should treat the slug: "Slug follows the name, safely". Until now a custom template kept the name and slug it was created with; a copy made with Duplicate stayed "<name> (copy)" with a slug to match.
+
+A custom template's editor has a pencil beside the name. The dialog shows the slug the typed name will get (the rule the New template dialog uses, now one function: `slugifyTemplateName` in `src/lib/email-template-slugs.ts`), and Rename changes both. The slug is the key a send finds its template by, so the rename (`renameCustomEmailTemplate` in `src/lib/email-template-create.ts`, the one place a slug is written after creation) moves three things in one transaction or none: the name, the slug, and the `templateSlug` of every scheduled send of the event that names the old one, waiting, failed and finished alike, with the rest of each send's settings kept. Email history is not rewritten: an email sent before the rename stays under the slug it went out with.
+
+Refused, with words: a built-in template (it keeps its name; duplicate it), a name with no letter or digit, a name whose slug is a built-in template's, a name another template on the event already has (at the check and at the unique index), and a rename that lost a race. The editor's PUT asks for a rename only when the name CHANGED on a custom template, so an ordinary save never moves a slug; an audit row records both names and slugs. The pencil is off while the editor has unsaved changes. The assistant's `update_email_template` still changes the name alone.
+
+Checked in the browser on the local copy with a temporary admin, a new template and one waiting scheduled send that named it: the slug shown while typing, a built-in template's name refused with the dialog left open, the rename, the page and the list then showing the new name and slug, the scheduled send's slug moved with its BCC kept, the audit row, the pencil off while the subject was edited and back after Save, and a Save after the rename leaving the slug alone. Screenshots: `screenshots/2026-12-01-template-rename/`.
+
 ### Images: the resizer fetches only from addresses our own pictures are on (December 1, 2026)
 
 Found while assessing the dependency audit. The image resizer (`/_next/image`) is a public route: it fetches a picture from any address on its list and resizes it for whoever asks. The list held `*.supabase.co` and `*.eventsair.com`, so it would fetch from any Supabase project and any EventsAir address, not only ours. Production was read first: no stored picture is on Supabase (photos, banners, logos, the media library), and every EventsAir photo (539, brought in before imports copied photos to our own storage) is in one folder, our account's public one, on `airdrive.eventsair.com`.

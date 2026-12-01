@@ -17,13 +17,16 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockAuth, mockDb, mockApiLogger, mockSendEmail, mockCertPreview } = vi.hoisted(() => ({
+const { mockAuth, mockDb, mockApiLogger, mockSendEmail, mockCertPreview, mockIsCustom, mockRename } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockDb: {
     event: { findFirst: vi.fn() },
     emailTemplate: { findFirst: vi.fn(), update: vi.fn() },
     user: { findUnique: vi.fn() },
+    auditLog: { create: vi.fn() },
   },
+  mockIsCustom: vi.fn(() => false),
+  mockRename: vi.fn(),
   mockApiLogger: { error: vi.fn(), info: vi.fn(), warn: vi.fn(), debug: vi.fn() },
   mockSendEmail: vi.fn(),
   mockCertPreview: vi.fn(),
@@ -57,7 +60,9 @@ vi.mock("@/lib/auth-guards", () => ({
 vi.mock("@/lib/email-preview-data", () => ({
   buildRealPreviewOverrides: vi.fn(async () => ({})),
 }));
-vi.mock("@/lib/email-template-slugs", () => ({ isCustomTemplateSlug: vi.fn(() => false) }));
+vi.mock("@/lib/email-template-slugs", () => ({ isCustomTemplateSlug: mockIsCustom }));
+// The rename itself is tested in email-template-create.test.ts; here, when the route asks for one.
+vi.mock("@/lib/email-template-create", () => ({ renameCustomEmailTemplate: mockRename }));
 vi.mock("@/lib/certificates/bundle", () => ({
   buildCertCoverTemplatePreview: (args: unknown) => mockCertPreview(args),
 }));
@@ -102,6 +107,8 @@ beforeEach(() => {
     .mockResolvedValueOnce({ email: "staff@org.com", firstName: "Dinalyn" });
   mockSendEmail.mockResolvedValue({ success: true });
   mockCertPreview.mockResolvedValue(null);
+  mockIsCustom.mockReturnValue(false);
+  mockDb.auditLog.create.mockResolvedValue({});
 });
 
 describe("email template test send — EmailLog attribution", () => {
@@ -279,6 +286,71 @@ describe("PUT [templateId] — body validation", () => {
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe("INVALID_JSON");
     expect(mockDb.emailTemplate.update).not.toHaveBeenCalled();
+  });
+});
+
+// Dec 1, 2026 (owner: "edit the name of the custom email template and auto
+// generate slug based on name"): a CHANGED name on a CUSTOM template is a
+// rename, and the slug is written only by renameCustomEmailTemplate.
+describe("PUT [templateId]: a changed name on a custom template is a rename", () => {
+  const custom = { id: "tpl-1", slug: "faculty-welcome", name: "Faculty welcome", subject: "Hi", htmlContent: "<p>hi</p>", textContent: null, isActive: true };
+
+  beforeEach(() => {
+    mockIsCustom.mockReturnValue(true);
+    mockDb.emailTemplate.findFirst.mockResolvedValue(custom);
+    mockDb.emailTemplate.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...custom, slug: "speaker-briefing", name: "Speaker briefing", ...data }));
+    mockRename.mockResolvedValue({
+      ok: true,
+      template: { ...custom, slug: "speaker-briefing", name: "Speaker briefing" },
+      previous: { name: "Faculty welcome", slug: "faculty-welcome" },
+      slugChanged: true,
+      scheduledMoved: 2,
+      scheduledWaiting: 1,
+    });
+  });
+
+  it("asks the one rename function, writes the name nowhere else, and audits both names and slugs", async () => {
+    const res = await PUT(putRequest({ name: "Speaker briefing" }), { params });
+    expect(res.status).toBe(200);
+    expect(mockRename).toHaveBeenCalledWith({ eventId: "ev-1", templateId: "tpl-1", name: "Speaker briefing" });
+    const { data } = mockDb.emailTemplate.update.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(data).not.toHaveProperty("name");
+    expect(data).not.toHaveProperty("slug");
+    const audit = mockDb.auditLog.create.mock.calls[0][0] as { data: { action: string; entityType: string; changes: Record<string, unknown> } };
+    expect(audit.data).toMatchObject({ action: "UPDATE", entityType: "EmailTemplate" });
+    expect(audit.data.changes).toMatchObject({
+      renamed: { from: { name: "Faculty welcome", slug: "faculty-welcome" }, to: { name: "Speaker briefing", slug: "speaker-briefing" } },
+      scheduledMoved: 2,
+    });
+  });
+
+  it("the same name sent back with a save is not a rename (the slug of a copy never matched its name)", async () => {
+    const res = await PUT(putRequest({ name: "Faculty welcome", subject: "New subject" }), { params });
+    expect(res.status).toBe(200);
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(mockDb.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it("a built-in template's name is never a rename", async () => {
+    mockIsCustom.mockReturnValue(false);
+    const res = await PUT(putRequest({ name: "Something else" }), { params });
+    expect(res.status).toBe(200);
+    expect(mockRename).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["SLUG_TAKEN", 409],
+    ["SLUG_RESERVED", 409],
+    ["CHANGED_MEANWHILE", 409],
+    ["INVALID_NAME", 400],
+    ["NOT_FOUND", 404],
+  ] as const)("a refused rename (%s) is answered %i, logged, and nothing else is saved", async (code, status) => {
+    mockRename.mockResolvedValue({ ok: false, code, message: "No." });
+    const res = await PUT(putRequest({ name: "Speaker briefing", subject: "Also this" }), { params });
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: "No.", code });
+    expect(mockDb.emailTemplate.update).not.toHaveBeenCalled();
+    expect(mockApiLogger.warn).toHaveBeenCalledWith(expect.objectContaining({ msg: "email-template:rename-refused", code }));
   });
 });
 

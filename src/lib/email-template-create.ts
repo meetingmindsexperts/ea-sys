@@ -21,12 +21,15 @@
  * Server-only (reads and writes the database).
  */
 import { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
+import { db, tenantTransaction } from "@/lib/db";
 import { apiLogger } from "@/lib/logger";
 import { normalizeTemplateTokens, unknownTemplateTokens } from "@/lib/template-tokens";
 import { templateAllowedTokenKeys } from "@/lib/email-template-registry";
 import { getDefaultTemplate } from "@/lib/email";
-import { isCustomTemplateSlug } from "@/lib/email-template-slugs";
+import { EMAIL_TEMPLATE_SLUG_MAX, isCustomTemplateSlug, slugifyTemplateName } from "@/lib/email-template-slugs";
+
+// The rule itself is in the client-safe leaf (the editor shows the slug a name will get).
+export { EMAIL_TEMPLATE_SLUG_MAX, slugifyTemplateName };
 
 /**
  * A slug is a KEY, not a label: `eventId_slug` is unique, `isCustomTemplateSlug`
@@ -34,17 +37,6 @@ import { isCustomTemplateSlug } from "@/lib/email-template-slugs";
  * what the templates page produces from a typed name.
  */
 export const EMAIL_TEMPLATE_SLUG_RE = /^[a-z0-9-]+$/;
-export const EMAIL_TEMPLATE_SLUG_MAX = 100;
-
-/** The templates page's rule for turning a typed name into a slug, byte for byte. */
-export function slugifyTemplateName(name: string): string {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, EMAIL_TEMPLATE_SLUG_MAX);
-}
 
 export type CreatedEmailTemplate = {
   id: string;
@@ -167,6 +159,108 @@ export async function createCustomEmailTemplate(args: {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       apiLogger.warn({ msg: "email-template-create:slug-taken-race", eventId, slug });
       return { ok: false, code: "SLUG_TAKEN", message: `A template with the slug "${slug}" already exists on this event.` };
+    }
+    throw err;
+  }
+}
+
+// ── Rename (December 1, 2026) ────────────────────────────────────────────────
+//
+// Owner: "give an option to edit the name of the custom email template and
+// auto generate slug based on name", then, asked how a rename should treat
+// the slug: "Slug follows the name, safely".
+//
+// The slug is the KEY a send finds the template by, so a rename moves three
+// things in one transaction or none: the template's name, its slug, and the
+// `templateSlug` every scheduled send of the event holds for it (waiting,
+// failed and finished alike, so a retry finds the template and the history
+// names the one that exists). Email history (`EmailLog.templateSlug`) is not
+// rewritten: an email sent before the rename stays under the key it was sent
+// with. Only a custom template is renamed: a built-in one's slug is what its
+// sender asks for by name.
+//
+// THE one place a template's slug is written after creation. The template
+// editor's PUT calls it when the name changes; the assistant's
+// update_email_template still changes the name alone.
+
+export type RenameEmailTemplateResult =
+  | {
+      ok: true;
+      template: CreatedEmailTemplate;
+      previous: { name: string; slug: string };
+      slugChanged: boolean;
+      /** Scheduled sends moved to the new slug, and how many of them had not been sent yet. */
+      scheduledMoved: number;
+      scheduledWaiting: number;
+    }
+  | { ok: false; code: "NOT_FOUND" | "SYSTEM_TEMPLATE" | "INVALID_NAME" | "SLUG_RESERVED" | "SLUG_TAKEN" | "CHANGED_MEANWHILE"; message: string };
+
+const TEMPLATE_NAME_MAX = 200;
+
+export async function renameCustomEmailTemplate(args: {
+  eventId: string;
+  templateId: string;
+  name: string;
+}): Promise<RenameEmailTemplateResult> {
+  const { eventId, templateId } = args;
+  const refuse = (code: Exclude<RenameEmailTemplateResult, { ok: true }>["code"], message: string, extra: Record<string, unknown> = {}) => {
+    apiLogger.warn({ msg: "email-template-rename:refused", code, eventId, templateId, ...extra });
+    return { ok: false as const, code, message };
+  };
+
+  const name = args.name.trim();
+  if (!name || name.length > TEMPLATE_NAME_MAX) {
+    return refuse("INVALID_NAME", `A template needs a name of at most ${TEMPLATE_NAME_MAX} characters.`);
+  }
+  const existing = await db.emailTemplate.findFirst({ where: { id: templateId, eventId } });
+  if (!existing) return refuse("NOT_FOUND", "Template not found.");
+  if (!isCustomTemplateSlug(existing.slug)) {
+    return refuse("SYSTEM_TEMPLATE", "A built-in template keeps its name. Duplicate it to make one you can name.", { slug: existing.slug });
+  }
+  const slug = slugifyTemplateName(name);
+  if (!slug) return refuse("INVALID_NAME", "The name must contain at least one letter or digit.");
+  if (!isCustomTemplateSlug(slug)) {
+    return refuse("SLUG_RESERVED", "That name belongs to a built-in template. Please choose a different name.", { slug });
+  }
+
+  const previous = { name: existing.name, slug: existing.slug };
+  if (slug === existing.slug) {
+    // The same key: only the label changes.
+    const template = name === existing.name ? existing : await db.emailTemplate.update({ where: { id: templateId }, data: { name } });
+    apiLogger.info({ msg: "email-template-rename:name-only", eventId, templateId, slug });
+    return { ok: true, template, previous, slugChanged: false, scheduledMoved: 0, scheduledWaiting: 0 };
+  }
+
+  const taken = await db.emailTemplate.findUnique({ where: { eventId_slug: { eventId, slug } }, select: { id: true } });
+  if (taken) return refuse("SLUG_TAKEN", `Another template on this event is already named like that (its slug is "${slug}"). Please choose a different name.`, { slug });
+
+  try {
+    const moved = await tenantTransaction(async (tx) => {
+      // Guarded on the slug that was read: a rename that lost a race changes nothing.
+      const claim = await tx.emailTemplate.updateMany({ where: { id: templateId, eventId, slug: existing.slug }, data: { name, slug } });
+      if (claim.count === 0) return null;
+      const scheduled = await tx.scheduledEmail.findMany({
+        where: { eventId, filters: { path: ["templateSlug"], equals: existing.slug } },
+        select: { id: true, filters: true, status: true },
+      });
+      for (const row of scheduled) {
+        await tx.scheduledEmail.update({
+          where: { id: row.id },
+          data: { filters: { ...(row.filters as Prisma.JsonObject), templateSlug: slug } },
+        });
+      }
+      return {
+        scheduledMoved: scheduled.length,
+        scheduledWaiting: scheduled.filter((r) => r.status === "PENDING" || r.status === "PROCESSING").length,
+      };
+    });
+    if (!moved) return refuse("CHANGED_MEANWHILE", "This template was changed by someone else just now. Reload the page and try again.");
+    apiLogger.info({ msg: "email-template-rename:renamed", eventId, templateId, from: existing.slug, to: slug, ...moved });
+    return { ok: true, template: { ...existing, name, slug }, previous, slugChanged: true, ...moved };
+  } catch (err) {
+    // Another template took the slug between the check and the write: the unique index decides.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return refuse("SLUG_TAKEN", `Another template on this event is already named like that (its slug is "${slug}"). Please choose a different name.`, { slug, race: true });
     }
     throw err;
   }

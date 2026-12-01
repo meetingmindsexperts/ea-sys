@@ -17,10 +17,21 @@ import { templateAllowedTokenKeys, templateDisplayName } from "@/lib/email-templ
 import { buildRealPreviewOverrides } from "@/lib/email-preview-data";
 import { buildCertCoverTemplatePreview } from "@/lib/certificates/bundle";
 import { isCustomTemplateSlug } from "@/lib/email-template-slugs";
+import { renameCustomEmailTemplate } from "@/lib/email-template-create";
 
 interface RouteParams {
   params: Promise<{ eventId: string; templateId: string }>;
 }
+
+/** How each refusal of a rename is answered. */
+const RENAME_STATUS = {
+  NOT_FOUND: 404,
+  SYSTEM_TEMPLATE: 400,
+  INVALID_NAME: 400,
+  SLUG_RESERVED: 409,
+  SLUG_TAKEN: 409,
+  CHANGED_MEANWHILE: 409,
+} as const;
 
 /**
  * Edit a template (Sep 21, 2026 security review, finding #5).
@@ -36,9 +47,15 @@ interface RouteParams {
  *
  * `slug` is deliberately absent and must stay absent. It is the key every
  * sender routes on (`getEventTemplate(eventId, slug)`, the bulk-email dialog's
- * saved-template picker, `isCustomTemplateSlug`), so letting a PUT move it
- * would silently redirect or orphan live sends. It was already excluded; this
- * comment is here so it is excluded on purpose rather than by accident.
+ * saved-template picker, `isCustomTemplateSlug`), so letting a caller choose
+ * it would silently redirect or orphan live sends. It was already excluded;
+ * this comment is here so it is excluded on purpose rather than by accident.
+ *
+ * Since Dec 1, 2026 a CHANGED `name` on a CUSTOM template is a rename: the
+ * slug follows the name, written only by `renameCustomEmailTemplate`
+ * (email-template-create.ts), which moves the event's scheduled sends to the
+ * new slug in the same transaction. A name sent unchanged (or a built-in
+ * template's) never touches the slug.
  */
 const updateTemplateSchema = z.object({
   name: z.string().max(200).optional(),
@@ -171,6 +188,33 @@ export async function PUT(req: Request, { params }: RouteParams) {
     }
     const { subject, htmlContent, textContent, isActive, name } = parsed.data;
 
+    // A changed name on a custom template is a rename (the slug follows it);
+    // refused before anything else is written.
+    const renaming = name !== undefined && isCustomTemplateSlug(existing.slug) && name.trim() !== existing.name;
+    if (renaming) {
+      const renamed = await renameCustomEmailTemplate({ eventId, templateId, name });
+      if (!renamed.ok) {
+        apiLogger.warn({ msg: "email-template:rename-refused", code: renamed.code, eventId, templateId, userId: session.user.id });
+        return NextResponse.json({ error: renamed.message, code: renamed.code }, { status: RENAME_STATUS[renamed.code] });
+      }
+      db.auditLog
+        .create({
+          data: {
+            eventId,
+            userId: session.user.id,
+            action: "UPDATE",
+            entityType: "EmailTemplate",
+            entityId: templateId,
+            changes: {
+              source: "rest",
+              renamed: { from: renamed.previous, to: { name: renamed.template.name, slug: renamed.template.slug } },
+              scheduledMoved: renamed.scheduledMoved,
+            },
+          },
+        })
+        .catch((err) => apiLogger.error({ err, msg: "email-template:rename-audit-failed", eventId, templateId }));
+    }
+
     const template = await db.emailTemplate.update({
       where: { id: templateId },
       data: {
@@ -186,7 +230,8 @@ export async function PUT(req: Request, { params }: RouteParams) {
           textContent: textContent === null ? null : normalizeTemplateTokens(textContent),
         }),
         ...(isActive !== undefined && { isActive }),
-        ...(name !== undefined && { name }),
+        // A rename wrote the name (trimmed) and the slug already.
+        ...(name !== undefined && !renaming && { name }),
       },
     });
 

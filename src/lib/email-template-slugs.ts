@@ -13,6 +13,24 @@ import { RETIRED_SYSTEM_TEMPLATE_SLUGS, SYSTEM_TEMPLATE_SLUG_LIST } from "@/lib/
 
 export const SYSTEM_TEMPLATE_SLUGS: ReadonlySet<string> = new Set(SYSTEM_TEMPLATE_SLUG_LIST);
 
+/** The longest a template's slug may be. */
+export const EMAIL_TEMPLATE_SLUG_MAX = 100;
+
+/**
+ * THE rule for turning a custom template's name into its slug: lower case,
+ * every run of anything but a letter or digit to one hyphen, trimmed. The New
+ * template dialog, a duplicate and a rename all call it (the server again,
+ * whatever the page sent), so the slug a page shows is the slug that is saved.
+ */
+export function slugifyTemplateName(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, EMAIL_TEMPLATE_SLUG_MAX);
+}
+
 /**
  * The auto-webinar email-sequence templates. These only make sense on a
  * WEBINAR event (they're sent by the webinar sequence), so they're hidden from
