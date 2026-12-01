@@ -177,6 +177,29 @@ describe("abstracts list (no export)", () => {
     }
   });
 
+  // Review of ca53e96fe: the list went by role and the reviews read by ownership.
+  it("a Member who is the abstract's author reads their own row as its author, and another row with its score", async () => {
+    const member = user("MEMBER");
+    mockAuth.mockResolvedValue(member);
+    mockDb.abstract.findMany.mockResolvedValue([
+      { ...ROW, id: "mine", speaker: { ...ROW.speaker, userId: member.user.id } },
+      { ...ROW, id: "theirs" },
+    ]);
+    const [mine, theirs] = await (await GET(req(""), params)).json();
+    expect(mine).not.toHaveProperty("meanOverallScore");
+    expect(mine).not.toHaveProperty("reviewCount");
+    expect(mine).not.toHaveProperty("_count");
+    expect(theirs).toMatchObject({ meanOverallScore: 75, reviewCount: 2 });
+  });
+
+  it("an organiser who authored an abstract keeps the score on it: they are one of the people who decide", async () => {
+    const organiser = user("ORGANIZER");
+    mockAuth.mockResolvedValue(organiser);
+    mockDb.abstract.findMany.mockResolvedValue([{ ...ROW, speaker: { ...ROW.speaker, userId: organiser.user.id } }]);
+    const [row] = await (await GET(req(""), params)).json();
+    expect(row).toMatchObject({ meanOverallScore: 75, reviewCount: 2 });
+  });
+
   it("staff still get the mean score and both counts on the same row", async () => {
     mockAuth.mockResolvedValue(user("ORGANIZER"));
     const [row] = await (await GET(req(""), params)).json();

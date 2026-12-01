@@ -97,8 +97,8 @@ export async function GET(_req: Request, { params }: RouteParams) {
     //   - the abstract's author → the reviewers' notes while a revision is
     //     requested, otherwise nothing; never a score or a count
     //     (abstract-author-view.ts; owner, Dec 1, 2026)
-    //   - other org-attached roles (MEMBER — read-only, documented as
-    //     sponsor-side stakeholders — and ONSITE) → the SAME anonymized view.
+    //   - other staff who hold `abstracts.read` here (MEMBER, ONSITE) → an
+    //     anonymized view: scores and notes, no reviewer identity.
     //     They used to get the full per-reviewer identities/notes/criteria via
     //     the bare isOrgMember check, which broke blind review sideways.
     //   - everyone else → 403
@@ -118,7 +118,17 @@ export async function GET(_req: Request, { params }: RouteParams) {
     const facts = eventFactsOf({ ...event, staffUserIds: (event.staffAssignments ?? []).map((a) => a.userId) });
     const isOrgStaff = isOrgMember && facts !== null && can(gate.principal, "abstracts.decide", { event: facts });
     const isAbstractSpeaker = isOwnAbstract(abstract.speaker, session.user);
-    if (!isOrgMember && !isEventReviewer && !isAbstractSpeaker) {
+    // The organisation's own readers hold `abstracts.read` on this event. Being
+    // attached to the organisation is not enough: an author or a reviewer on an
+    // internal address is attached too, reached this route through the linked
+    // role, and until Dec 1, 2026 read the scores and notes of any abstract on
+    // the event whose id they held.
+    const isOrgReader = isOrgMember && facts !== null && can(gate.principal, "abstracts.read", { event: facts });
+    if (!isOrgReader && !isEventReviewer && !isAbstractSpeaker) {
+      apiLogger.warn(
+        { eventId, abstractId, userId: session.user.id, role: session.user.role },
+        "list-submissions:forbidden",
+      );
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

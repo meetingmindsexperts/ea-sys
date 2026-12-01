@@ -2079,7 +2079,8 @@ export function getSamplePreviewVariables(
     statusHeading: "Abstract Accepted!",
     statusMessage: "Congratulations! Your abstract has been accepted.",
     reviewNotes: "Excellent work. Well-structured and relevant.",
-    reviewScore: 9,
+    // Always empty in a real send: an author is never sent a score (abstract-author-view.ts).
+    reviewScore: "",
     managementLink: "#",
     loginLink: "#",
     // Survey-invitation template placeholder — real sends mint a per-recipient

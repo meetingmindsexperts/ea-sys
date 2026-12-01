@@ -37,7 +37,7 @@ import {
 import { authorTypeWrite } from "@/lib/abstract-requested-type";
 import { presentationTypeKeySchema, isPresentationTypeOffered, offeredPresentationTypeNames } from "@/lib/abstract-presentation-types";
 import { loadPresentationTypes, loadPresentationTypesStrict } from "@/lib/abstract-presentation-types-server";
-import { linkedRoleAbstractFilter } from "@/lib/abstract-reviewer-access";
+import { isOwnAbstract, linkedRoleAbstractFilter } from "@/lib/abstract-reviewer-access";
 import { missingProfileFields, profileIncompletePayload, PROFILE_COMPLETENESS_SELECT } from "@/lib/submitter-profile-completeness";
 import { loadEventPersonFieldRules } from "@/lib/person-field-rules";
 import {
@@ -482,11 +482,21 @@ export async function GET(req: Request, { params }: RouteParams) {
       return wantsDocx ? exportAbstractsDocx(req, exportArgs) : exportAbstractsCsv(req, exportArgs);
     }
 
-    // An author's list is their own abstracts (roleFilter above), and an author
-    // is shown the status and nothing of the reviewing behind it: no score, no
-    // count of reviews or reviewers (abstract-author-view.ts; owner, Dec 1, 2026).
-    const readsAsAuthor = session.user.role === "SUBMITTER";
+    // An author is shown the status and nothing of the reviewing behind it: no
+    // score, no count of reviews or reviewers (abstract-author-view.ts; owner,
+    // Dec 1, 2026). A SUBMITTER's list is their own abstracts (roleFilter
+    // above). Anyone else reads their OWN abstract's row as its author unless
+    // they are one of the people who decide on this event, the same line the
+    // reviews read draws (review of ca53e96fe: a Member who had submitted still
+    // got the score on their own row).
+    const listFacts = eventFactsOf({ ...event, staffUserIds: (event.staffAssignments ?? []).map((s) => s.userId) });
+    const decidesHere =
+      event.organizationId === session.user.organizationId &&
+      listFacts !== null &&
+      can(gate.principal, "abstracts.decide", { event: listFacts });
+    const isSubmitter = session.user.role === "SUBMITTER";
     const enriched = abstracts.map((a) => {
+      const readsAsAuthor = isSubmitter || (!decidesHere && isOwnAbstract(a.speaker, session.user));
       const rest: Omit<typeof a, "submissions" | "managementToken" | "_count"> & {
         submissions?: typeof a.submissions;
         managementToken?: string | null;

@@ -205,6 +205,10 @@ function eventRow(ev: FixtureEvent) {
     timezone: "Asia/Dubai",
     taxRate: null,
     code: ev.id.toUpperCase(),
+    // The relation behind `staffUserIds`, as a route that selects it gets it:
+    // without it a route that judges a key on THIS event (eventFactsOf) saw
+    // nobody assigned and refused the desk account on its own event.
+    staffAssignments: ev.staffUserIds.map((userId) => ({ userId })),
   };
 }
 

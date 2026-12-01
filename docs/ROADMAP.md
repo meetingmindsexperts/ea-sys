@@ -4564,6 +4564,13 @@ both are product decisions the owner should make rather than a developer.
   decision, not a tightening. The reverse direction is already anonymised: the
   author's decision email and the submissions view do not attribute notes to a
   named reviewer.
+- **An author cannot edit on Revision requested** (review of ca53e96fe, Dec 1,
+  2026; older than that change). The author's save is refused unless the
+  abstract is a DRAFT (`SUBMITTED_LOCKED`) and the page is read-only, yet the
+  status email says "Please update your submission using the link below" and
+  the list's button says Edit. Owner decision: let the author edit and resubmit
+  while a revision is requested, or reword the email and the button to "reply
+  to the organising team".
 - **A submitter sees the mean score on their own abstract.** DONE Dec 1, 2026
   (owner): an author is shown the status and nothing of the reviewing, and the
   reviewers' notes only while a revision is requested. The rule is

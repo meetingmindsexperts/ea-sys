@@ -221,6 +221,15 @@ describe("submissions GET — per-reviewer visibility (H9b)", () => {
     expect(JSON.stringify(body)).not.toMatch(/Alice|80|ORAL|rev1/);
   });
 
+  // Review of ca53e96fe: an author on an internal address is attached to the
+  // organisation, and that alone opened every abstract's scores and notes.
+  it.each(["SUBMITTER", "REVIEWER"])("an organisation-attached %s with no assignment is refused someone else's reviews", async (role) => {
+    mockAuth.mockResolvedValue({ user: { id: "internal", role, organizationId: "org1" } });
+    const res = await GET(getReq, { params });
+    expect(res.status).toBe(403);
+    expect(mockDb.abstractReviewSubmission.findMany).not.toHaveBeenCalled();
+  });
+
   it("an author who is also assigned to review on the event still gets the author's view of their own abstract", async () => {
     mockAuth.mockResolvedValue({ user: { id: "u1", role: "SUBMITTER", organizationId: null } });
     mockDb.abstract.findFirst.mockResolvedValue({ id: "ab1", status: "UNDER_REVIEW", speaker: { userId: "u1" } });

@@ -149,7 +149,7 @@ function ReviewForm({ review, eventId, abstractId }: { review: OpenReview; event
           placeholder="Optional"
         />
         <p className="text-xs text-muted-foreground">
-          The author may read these notes, without your name.
+          If a revision is requested, the author reads these notes, without your name.
         </p>
       </div>
 
