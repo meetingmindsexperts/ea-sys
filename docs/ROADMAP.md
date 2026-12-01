@@ -4564,12 +4564,10 @@ both are product decisions the owner should make rather than a developer.
   decision, not a tightening. The reverse direction is already anonymised: the
   author's decision email and the submissions view do not attribute notes to a
   named reviewer.
-- **A submitter sees the mean score on their own abstract** (`meanOverallScore`
-  + `reviewCount` are folded into the abstracts list so the card can render
-  without a second fetch). Some organisers want that transparency, some do not.
-  Previously logged under the reviewer/submitter lifecycle audit; restated here
-  because the Aug 7 sweep confirmed it is the last "more than they need" item
-  on that surface.
+- **A submitter sees the mean score on their own abstract.** DONE Dec 1, 2026
+  (owner): an author is shown the status and nothing of the reviewing, and the
+  reviewers' notes only while a revision is requested. The rule is
+  `src/lib/abstract-author-view.ts`.
 
 Also still open from the Aug 6 warning triage and now more visible: the shared
 abstracts page mounts staff-only data hooks (`useTickets`, `useEventTags`,

@@ -151,16 +151,17 @@ function EditForm({ abstract, eventId, abstractId, tracks }: {
     presenterAgreementAcceptedAt?: string | null;
   } | null;
 
-  // Fetch aggregated reviewer feedback from the new submissions API so
-  // submitters see a consolidated view of all reviewer notes + mean score.
+  // The reviewers' notes, and for staff the mean score and the count. An
+  // author is sent the notes only while a revision is requested and never a
+  // score or a count (`aggregates` is null for them): abstract-author-view.ts.
   const { data: reviewData } = useQuery<{
-    submissions: Array<{ reviewNotes: string | null; overallScore: number | null }>;
-    aggregates: { count: number; meanOverall: number | null };
+    submissions: Array<{ reviewNotes: string | null }>;
+    aggregates: { count: number; meanOverall: number | null } | null;
   }>({
     queryKey: ["abstract-submissions", abstractId],
     queryFn: async () => {
       const res = await fetch(`/api/events/${eventId}/abstracts/${abstractId}/submissions`);
-      if (!res.ok) return { submissions: [], aggregates: { count: 0, meanOverall: null } };
+      if (!res.ok) return { submissions: [], aggregates: null };
       return res.json();
     },
   });
@@ -169,7 +170,8 @@ function EditForm({ abstract, eventId, abstractId, tracks }: {
     .map((s) => s.reviewNotes?.trim())
     .filter((n): n is string => !!n)
     .join("\n\n— — —\n\n");
-  const reviewScore = reviewData?.aggregates.meanOverall ?? null;
+  const reviewScore = reviewData?.aggregates?.meanOverall ?? null;
+  const reviewCount = reviewData?.aggregates?.count ?? 0;
 
   const updateMutation = useMutation({
     mutationFn: async (data: typeof editData & { status?: string; expectedUpdatedAt?: string }) => {
@@ -298,9 +300,9 @@ function EditForm({ abstract, eventId, abstractId, tracks }: {
           <CardContent className="pt-5 pb-4">
             <h3 className="text-sm font-semibold text-slate-700 mb-2">
               Reviewer Feedback
-              {reviewData && reviewData.aggregates.count > 1 && (
+              {reviewCount > 1 && (
                 <span className="ml-2 text-xs font-normal text-slate-500">
-                  ({reviewData.aggregates.count} reviews)
+                  ({reviewCount} reviews)
                 </span>
               )}
             </h3>

@@ -16,6 +16,7 @@ import {
 } from "@/services/abstract-service";
 import { requirePermission } from "@/lib/permissions/require-permission";
 import { isOwnAbstract, mustConfirmEmailToReview } from "@/lib/abstract-reviewer-access";
+import { authorSeesReviewNotes, reviewNotesForAuthor } from "@/lib/abstract-author-view";
 import { recommendedFormatSchema } from "@/lib/recommended-formats";
 
 /**
@@ -85,7 +86,7 @@ export async function GET(_req: Request, { params }: RouteParams) {
     return await runWithTenant(event.organizationId, async () => {
     const abstract = await db.abstract.findFirst({
       where: { id: abstractId, eventId },
-      select: { id: true, speaker: { select: { userId: true, email: true } } },
+      select: { id: true, status: true, speaker: { select: { userId: true, email: true } } },
     });
     if (!abstract) return NextResponse.json({ error: "Abstract not found" }, { status: 404 });
 
@@ -93,9 +94,9 @@ export async function GET(_req: Request, { params }: RouteParams) {
     //   - org STAFF (ADMIN/SUPER_ADMIN/ORGANIZER) → full per-reviewer view
     //   - reviewers ASSIGNED to this abstract (the pool alone is not enough
     //     since Nov 10, 2026) → full view
-    //   - the abstract's submitter → anonymized view: notes + overall
-    //     aggregates only, no per-reviewer identity (the "Reviewer Feedback"
-    //     card on /abstracts/[id]/edit is the one place a SUBMITTER sees this)
+    //   - the abstract's author → the reviewers' notes while a revision is
+    //     requested, otherwise nothing; never a score or a count
+    //     (abstract-author-view.ts; owner, Dec 1, 2026)
     //   - other org-attached roles (MEMBER — read-only, documented as
     //     sponsor-side stakeholders — and ONSITE) → the SAME anonymized view.
     //     They used to get the full per-reviewer identities/notes/criteria via
@@ -121,16 +122,30 @@ export async function GET(_req: Request, { params }: RouteParams) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    // The author, even one who reviews on this event too: the notes while a
+    // revision is requested, and nothing else of the reviewing. Asked before
+    // the aggregates are read, so an undecided abstract costs its author no query.
+    if (isAbstractSpeaker && !isOrgStaff) {
+      const notes = authorSeesReviewNotes(abstract.status)
+        ? (await computeSubmissionAggregates(abstractId)).submissions
+            .map((s) => reviewNotesForAuthor(abstract.status, s.reviewNotes))
+            .filter((n): n is string => n !== null)
+        : [];
+      return NextResponse.json({
+        authorView: true,
+        submissions: notes.map((reviewNotes) => ({ reviewNotes })),
+        aggregates: null,
+      });
+    }
+
     const aggregate = await computeSubmissionAggregates(abstractId);
 
-    // Anonymized view (submitter + non-staff org roles): strip reviewer
-    // identity + per-criterion detail so the reader sees consolidated feedback
-    // without learning who-said-what.
-    // The author always gets it, even one who reviews on this event too: an
-    // assignment must not show them who scored their own abstract.
+    // Anonymized view (non-staff org roles): strip reviewer identity +
+    // per-criterion detail so the reader sees consolidated feedback without
+    // learning who-said-what.
     // So does a reviewer with a declared conflict: the review stops at the name.
     const conflicted = assignment?.conflictFlag === true;
-    if (!isOrgStaff && (!isEventReviewer || isAbstractSpeaker || conflicted)) {
+    if (!isOrgStaff && (!isEventReviewer || conflicted)) {
       return NextResponse.json({
         submissions: aggregate.submissions.map((s) => ({
           id: s.id,

@@ -110,8 +110,8 @@ export const EMAIL_TOKEN_MAP = {
   newStatus: abstractOwn("Its status as it stands, e.g. ACCEPTED or NOT ACCEPTED (one email per abstract)"),
   statusHeading: abstractOwn("A heading for that status (one email per abstract)"),
   statusMessage: abstractOwn("A sentence for that status (one email per abstract)"),
-  reviewNotes: abstractOwn("The reviewers' notes to the author, in a box; empty when none (one email per abstract)"),
-  reviewScore: abstractOwn("The mean review score; empty when none (one email per abstract)"),
+  reviewNotes: abstractOwn("The reviewers' notes to the author, in a box; filled only while a revision is requested, empty otherwise (one email per abstract)"),
+  reviewScore: abstractOwn("Always empty: an author is never sent a review score"),
   // Empty in a saved template (the offer rides only on the built-in
   // confirmation), but set: a copy of that confirmation carries the token.
   travelGrantBlock: { audiences: ["abstracts"] },

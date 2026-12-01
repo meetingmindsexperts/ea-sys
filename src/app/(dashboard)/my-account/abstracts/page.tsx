@@ -23,7 +23,7 @@ import { PageHeader } from "@/components/ui/typography";
  * (owner, Nov 9, 2026, D3): an abstract is authored work under someone's name,
  * and an account that has not proven its address must not be shown work filed
  * under it. Read-only: each row opens the event's own page, where a submitter
- * edits and reads reviewer feedback.
+ * edits, and reads the reviewers' notes when a revision is requested.
  */
 
 const ABSTRACT_STATUS_LABEL: Record<AbstractStatus, string> = {

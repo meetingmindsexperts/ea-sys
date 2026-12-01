@@ -18,7 +18,7 @@ describe("DEFAULT_RAW_HTML_KEYS covers the block builders", () => {
   it("the automatic decision email renders the reviewer-notes box, not its source", () => {
     const tpl = getDefaultTemplate("abstract-status-update");
     expect(tpl).toBeTruthy();
-    const vars = { ...buildAbstractDecisionVars({ status: "ACCEPTED", reviewNotes: "Good <work>", reviewScore: 80 }), eventName: "E", firstName: "A", lastName: "B", title: "Dr.", abstractTitle: "T", loginLink: "#", organizerSignature: "" };
+    const vars = { ...buildAbstractDecisionVars({ status: "REVISION_REQUESTED", reviewNotes: "Good <work>", reviewScore: 80 }), eventName: "E", firstName: "A", lastName: "B", title: "Dr.", abstractTitle: "T", loginLink: "#", organizerSignature: "" };
     const html = renderTemplate(tpl!.htmlContent, vars);
     expect(html).toContain('<div style="background: #e0f2fe');
     expect(html).toContain("<strong>Reviewer Notes:</strong>");

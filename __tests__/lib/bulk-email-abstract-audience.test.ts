@@ -195,16 +195,18 @@ describe("abstract-confirmation carries the travel-grant offer (Sep 9, 2026)", (
 describe("abstract-decision", () => {
   it("renders each abstract's CURRENT status with its consolidated reviewer notes, decided abstracts only", async () => {
     mockDb.abstract.findMany.mockResolvedValue([
-      abstractRow({ id: "abs-1", status: "ACCEPTED", submissions: [{ reviewNotes: "Strong <b>data</b>", overallScore: 80 }, { reviewNotes: null, overallScore: 90 }] }),
-      abstractRow({ id: "abs-2", status: "REJECTED", submissions: [] }),
+      abstractRow({ id: "abs-1", status: "REVISION_REQUESTED", submissions: [{ reviewNotes: "Strong <b>data</b>", overallScore: 80 }, { reviewNotes: null, overallScore: 90 }] }),
+      abstractRow({ id: "abs-2", status: "REJECTED", submissions: [{ reviewNotes: "Not novel", overallScore: 40 }] }),
     ]);
     const r = await executeBulkEmail({ ...BASE, emailType: "abstract-decision" });
     expect(r.successCount).toBe(2);
-    expect(sentVars(0)).toMatchObject({ statusHeading: "Abstract Accepted!", newStatus: "ACCEPTED", reviewScore: 85 });
+    // An author is never sent a score, and the notes only while a revision is
+    // requested (owner, Dec 1, 2026; abstract-author-view.ts).
+    expect(sentVars(0)).toMatchObject({ statusHeading: "Revision Requested", newStatus: "REVISION REQUESTED", reviewScore: "" });
     expect(String(sentVars(0).reviewNotes)).toContain("Reviewer Notes");
     expect(String(sentVars(0).reviewNotes)).toContain("Strong &lt;b&gt;data&lt;/b&gt;"); // author-visible free text, escaped
     // A rejected abstract reads NOT ACCEPTED to its author (owner, Nov 20, 2026; abstract-status-label.ts).
-    expect(sentVars(1)).toMatchObject({ statusHeading: "Abstract Decision", newStatus: "NOT ACCEPTED", reviewNotes: "" });
+    expect(sentVars(1)).toMatchObject({ statusHeading: "Abstract Decision", newStatus: "NOT ACCEPTED", reviewNotes: "", reviewScore: "" });
     expect(mockDb.abstract.findMany.mock.calls[0][0].where).toMatchObject({ status: { in: ["UNDER_REVIEW", "ACCEPTED", "REJECTED", "REVISION_REQUESTED"] } });
   });
 });

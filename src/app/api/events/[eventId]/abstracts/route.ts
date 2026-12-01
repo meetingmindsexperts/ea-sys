@@ -482,11 +482,23 @@ export async function GET(req: Request, { params }: RouteParams) {
       return wantsDocx ? exportAbstractsDocx(req, exportArgs) : exportAbstractsCsv(req, exportArgs);
     }
 
+    // An author's list is their own abstracts (roleFilter above), and an author
+    // is shown the status and nothing of the reviewing behind it: no score, no
+    // count of reviews or reviewers (abstract-author-view.ts; owner, Dec 1, 2026).
+    const readsAsAuthor = session.user.role === "SUBMITTER";
     const enriched = abstracts.map((a) => {
-      const rest: Omit<typeof a, "submissions" | "managementToken"> & { submissions?: typeof a.submissions; managementToken?: string | null } = { ...a };
+      const rest: Omit<typeof a, "submissions" | "managementToken" | "_count"> & {
+        submissions?: typeof a.submissions;
+        managementToken?: string | null;
+        _count?: (typeof a)["_count"];
+      } = { ...a };
       delete rest.submissions;
       // A secret minted per abstract; no reader of this list needs it.
       delete rest.managementToken;
+      if (readsAsAuthor) {
+        delete rest._count;
+        return rest;
+      }
       return {
         ...rest,
         reviewCount: a.submissions.length,

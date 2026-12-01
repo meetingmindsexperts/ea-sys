@@ -195,13 +195,37 @@ describe("submissions GET — per-reviewer visibility (H9b)", () => {
     expect(poolOnlyRes.status).toBe(403);
   });
 
-  it("the abstract's submitter gets the anonymized view (unchanged contract)", async () => {
+  // Owner, Dec 1, 2026 (abstract-author-view.ts): an author read the mean score
+  // and every reviewer's notes on their own abstract before any decision.
+  it.each(["SUBMITTED", "UNDER_REVIEW", "ACCEPTED", "REJECTED"])(
+    "the author of a %s abstract is sent nothing of the reviewing: no score, no notes, no count",
+    async (status) => {
+      mockAuth.mockResolvedValue({ user: { id: "speaker-user", role: "SUBMITTER", organizationId: null } });
+      mockDb.abstract.findFirst.mockResolvedValue({ id: "ab1", status, speaker: { userId: "speaker-user" } });
+      const res = await GET(getReq, { params });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toEqual({ authorView: true, submissions: [], aggregates: null });
+      // Nothing is even read for them.
+      expect(mockDb.abstractReviewSubmission.findMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("while a revision is requested the author is sent the reviewers' notes, and still no score, name, format or count", async () => {
     mockAuth.mockResolvedValue({ user: { id: "speaker-user", role: "SUBMITTER", organizationId: null } });
+    mockDb.abstract.findFirst.mockResolvedValue({ id: "ab1", status: "REVISION_REQUESTED", speaker: { userId: "speaker-user" } });
     const res = await GET(getReq, { params });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(JSON.stringify(body)).not.toContain("Alice");
-    expect(body.submissions[0].reviewNotes).toBe("Solid work");
+    expect(body).toEqual({ authorView: true, submissions: [{ reviewNotes: "Solid work" }], aggregates: null });
+    expect(JSON.stringify(body)).not.toMatch(/Alice|80|ORAL|rev1/);
+  });
+
+  it("an author who is also assigned to review on the event still gets the author's view of their own abstract", async () => {
+    mockAuth.mockResolvedValue({ user: { id: "u1", role: "SUBMITTER", organizationId: null } });
+    mockDb.abstract.findFirst.mockResolvedValue({ id: "ab1", status: "UNDER_REVIEW", speaker: { userId: "u1" } });
+    const res = await GET(getReq, { params });
+    expect(await res.json()).toEqual({ authorView: true, submissions: [], aggregates: null });
   });
 });
 
@@ -284,9 +308,9 @@ describe("abstract review: the right follows the assignment, not the role", () =
     expect(mockDb.abstractReviewSubmission.upsert).not.toHaveBeenCalled();
   });
 
-  it("an assigned author reads their own abstract's reviews without names", async () => {
+  it("an assigned author reads their own abstract's notes, when a revision is requested, without names or scores", async () => {
     mockAuth.mockResolvedValue({ user: { id: "u1", role: "SUBMITTER", organizationId: null } });
-    mockDb.abstract.findFirst.mockResolvedValue({ id: "ab1", speaker: { userId: "u1" } });
+    mockDb.abstract.findFirst.mockResolvedValue({ id: "ab1", status: "REVISION_REQUESTED", speaker: { userId: "u1" } });
     mockDb.abstractReviewSubmission.findMany.mockResolvedValue([
       { id: "s1", overallScore: 70, reviewNotes: "Fine", recommendedFormat: null, criteriaScores: null, confidence: null, submittedAt: new Date(0), updatedAt: new Date(0), reviewerUserId: "other", reviewer: { firstName: "Named", lastName: "Reviewer", email: "named@example.com" } },
     ]);
@@ -296,5 +320,6 @@ describe("abstract review: the right follows the assignment, not the role", () =
     expect(text).toContain("Fine");
     expect(text).not.toContain("Named");
     expect(text).not.toContain("other");
+    expect(text).not.toContain("70");
   });
 });

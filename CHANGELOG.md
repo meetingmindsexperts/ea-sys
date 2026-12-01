@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Abstracts: an author is shown the status, not the reviewing behind it (December 1, 2026)
+
+Owner: "authors should not see the scores, they should see whether accepted or rejected once the organizer moves the status". Until now an author read, on their own abstract, the mean score with the number of reviews (on their list) and every reviewer's written notes with the mean score (on the abstract), as soon as a reviewer submitted and before anyone decided. On production 112 MEHF2027 abstracts had reviews, all still Submitted or Under review, every author with an account; 39 carried written notes.
+
+One rule, `src/lib/abstract-author-view.ts`: never a score, never a count of reviews or reviewers, and the reviewers' notes only while a revision is requested (owner's choice of three: the author needs them to know what to change). Three places ask it:
+
+- **The author's list** (`GET /api/events/{id}/abstracts`): a SUBMITTER's rows no longer carry `meanOverallScore`, `reviewCount`, `assignedReviewerCount` or `_count`.
+- **The reviews read** (`GET .../abstracts/{id}/submissions`): the author is answered `{ authorView: true, submissions: [{ reviewNotes }], aggregates: null }`, with notes only on a revision request and nothing else in any status; the reviews are not even read for an undecided abstract. An author who also reviews on the event gets the same.
+- **The status email** (`buildAbstractDecisionVars`, behind the automatic email and the bulk "Resend decision"): `{{reviewScore}}` is always empty and `{{reviewNotes}}` is filled only on a revision request. No template on production used the score. MEHF2027's status update template carries the notes box, which until now would also have gone out on a move to Under review.
+
+Staff, assigned reviewers, the review scores report and the assistant's tools are unchanged. The user guide and the two token descriptions say the same.
+
+Checked in the browser on the local copy with a temporary author, one abstract and three reviews: before, the list read "Mean score: 70.3/100 (3 reviews)" and the abstract showed both notes and the score; after, neither page shows anything of the review while Submitted, and on Revision requested the abstract shows the two notes with no score and no count. An organiser on the same abstract still sees the notes, "(3 reviews)" and the mean. Screenshots: `screenshots/2026-12-01-author-sees-scores/`.
+
 ### My reimbursements: its own page, linked from the sidebar for the people it applies to (December 1, 2026)
 
 Owner: "show My reimbursements on the sidebar for those that have reimbursement applicable", and the claims and payment details move there from My details. `/my-account/reimbursements` holds a speaker's claims (with the link to each form) and their payment details; My details is personal details only again. The sidebar lists the page for a registrant, submitter or reviewer, and the account menu for everyone (staff have no portal pages in their sidebar), only when the person has a claim or details on file: the sidebar's existing summary call answers one more yes or no, by the page's own rule, and an error there never takes the other links away. Most speakers never sign in (1 of 86 claims belonged to one who had), so the emailed link stays the main way in.

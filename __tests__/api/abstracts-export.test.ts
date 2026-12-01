@@ -36,6 +36,8 @@ vi.mock("next/server", () => {
 vi.mock("@/lib/auth", () => ({ auth: () => mockAuth() }));
 vi.mock("@/lib/db", () => ({
   db: mockDb,
+  // An account outside the organisation (an author) finds its event through it.
+  dbOperator: mockDb,
   tenantTransaction: (fn: (tx: unknown) => unknown) => fn(mockDb),
 }));
 vi.mock("@/lib/tenant-context", () => ({ runWithTenant: (_o: string, fn: () => unknown) => fn() }));
@@ -160,6 +162,25 @@ describe("abstracts list (no export)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect((await res.json())[0]).toMatchObject({ id: "abs-1", assignedReviewerCount: 2 });
+  });
+
+  // Owner, Dec 1, 2026 (abstract-author-view.ts): the author's own list showed
+  // "Mean score: 70.3/100 (3 reviews)" on an abstract nobody had decided yet.
+  it("an author's own list carries the status and nothing of the reviewing: no score, no review or reviewer count", async () => {
+    mockAuth.mockResolvedValue(user("SUBMITTER", null));
+    const res = await GET(req(""), params);
+    expect(res.status).toBe(200);
+    const [row] = await res.json();
+    expect(row).toMatchObject({ id: "abs-1", status: "ACCEPTED" });
+    for (const key of ["meanOverallScore", "reviewCount", "assignedReviewerCount", "submissions", "_count"]) {
+      expect(row, key).not.toHaveProperty(key);
+    }
+  });
+
+  it("staff still get the mean score and both counts on the same row", async () => {
+    mockAuth.mockResolvedValue(user("ORGANIZER"));
+    const [row] = await (await GET(req(""), params)).json();
+    expect(row).toMatchObject({ meanOverallScore: 75, reviewCount: 2, assignedReviewerCount: 2 });
   });
 });
 

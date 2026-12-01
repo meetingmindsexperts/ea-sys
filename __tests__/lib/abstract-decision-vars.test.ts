@@ -9,7 +9,7 @@ import { buildAbstractDecisionVars } from "@/lib/abstract-notifications";
 describe("buildAbstractDecisionVars", () => {
   it("heading and message follow the status; notes are wrapped in our block with the text escaped", () => {
     const v = buildAbstractDecisionVars({ status: "REVISION_REQUESTED", reviewNotes: "Fix <i>fig 2</i>", reviewScore: 61 });
-    expect(v).toMatchObject({ newStatus: "REVISION REQUESTED", statusHeading: "Revision Requested", reviewScore: 61 });
+    expect(v).toMatchObject({ newStatus: "REVISION REQUESTED", statusHeading: "Revision Requested" });
     expect(String(v.reviewNotes)).toContain("Reviewer Notes");
     expect(String(v.reviewNotes)).toContain("Fix &lt;i&gt;fig 2&lt;/i&gt;");
   });
@@ -19,6 +19,17 @@ describe("buildAbstractDecisionVars", () => {
     expect(v.newStatus).toBe("NOT ACCEPTED");
     expect(`${v.newStatus} ${v.statusHeading} ${v.statusMessage}`).not.toMatch(/reject/i);
     expect(buildAbstractDecisionVars({ status: "UNDER_REVIEW", reviewNotes: null, reviewScore: null }).newStatus).toBe("UNDER REVIEW");
+  });
+  // Owner, Dec 1, 2026 (abstract-author-view.ts): an author is told the status, not the reviewing behind it.
+  it("an author is never sent a score, and is sent the reviewers' notes only while a revision is requested", () => {
+    for (const status of ["SUBMITTED", "UNDER_REVIEW", "ACCEPTED", "REJECTED", "WITHDRAWN"]) {
+      const v = buildAbstractDecisionVars({ status, reviewNotes: "Not novel", reviewScore: 61 });
+      expect(v.reviewNotes, status).toBe("");
+      expect(v.reviewScore, status).toBe("");
+    }
+    const revision = buildAbstractDecisionVars({ status: "REVISION_REQUESTED", reviewNotes: "Fix figure 2", reviewScore: 61 });
+    expect(String(revision.reviewNotes)).toContain("Fix figure 2");
+    expect(revision.reviewScore).toBe("");
   });
   it("no notes renders an empty block and no score renders empty (never undefined, which the renderer treats as an unknown token and refuses); feedback-only overrides the heading", () => {
     expect(buildAbstractDecisionVars({ status: "ACCEPTED", reviewNotes: null, reviewScore: null })).toMatchObject({ reviewNotes: "", reviewScore: "", statusHeading: "Abstract Accepted!" });

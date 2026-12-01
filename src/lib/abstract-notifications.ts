@@ -1,4 +1,5 @@
 import { abstractStatusLabel } from "@/lib/abstract-status-label";
+import { reviewNotesForAuthor } from "@/lib/abstract-author-view";
 import { apiLogger } from "@/lib/logger";
 import { resolveTravelGrantBlock } from "@/lib/travel-grant/server";
 import { templateUsesTravelGrantBlock } from "@/lib/travel-grant/block";
@@ -127,6 +128,7 @@ export interface AbstractDecisionVarInput {
   /** The abstract's CURRENT status; the heading and message come from it. */
   status: string;
   reviewNotes: string | null;
+  /** Taken and never sent: an author is not shown a score (abstract-author-view.ts). */
   reviewScore: number | null;
   /** Notes/score changed without a status transition. */
   feedbackOnly?: boolean;
@@ -134,7 +136,8 @@ export interface AbstractDecisionVarInput {
 
 /**
  * The decision-scoped variable set of the `abstract-status-update` email
- * (status label, heading, message, the reviewer-notes block, the score).
+ * (status label, heading, message, the reviewer-notes block; the score token
+ * is always empty).
  * Shared by the automatic status-change sender and the bulk "Resend
  * decision" type (Sep 8, 2026), so the two cannot drift. Reviewer notes are
  * author-visible free text from reviewers, escaped here; the block itself is
@@ -144,8 +147,11 @@ export function buildAbstractDecisionVars(
   input: AbstractDecisionVarInput,
 ): Record<string, string | number | undefined> {
   const statusInfo = getAbstractStatusInfo(input.status);
-  const reviewNotesHtml = input.reviewNotes
-    ? `<div style="background: #e0f2fe; padding: 15px; border-radius: 8px; border-left: 4px solid #0ea5e9; margin: 20px 0;"><strong>Reviewer Notes:</strong><br><span style="white-space: pre-wrap;">${escapeHtml(input.reviewNotes)}</span></div>`
+  // The author's rule (abstract-author-view.ts; owner, Dec 1, 2026): the
+  // reviewers' notes only while a revision is requested, and never a score.
+  const authorNotes = reviewNotesForAuthor(input.status, input.reviewNotes);
+  const reviewNotesHtml = authorNotes
+    ? `<div style="background: #e0f2fe; padding: 15px; border-radius: 8px; border-left: 4px solid #0ea5e9; margin: 20px 0;"><strong>Reviewer Notes:</strong><br><span style="white-space: pre-wrap;">${escapeHtml(authorNotes)}</span></div>`
     : "";
   return {
     // The word the author reads: REJECTED is "NOT ACCEPTED" (abstract-status-label.ts).
@@ -155,9 +161,10 @@ export function buildAbstractDecisionVars(
       ? "A reviewer has provided feedback on your abstract. Log in to view the details."
       : statusInfo.message,
     reviewNotes: reviewNotesHtml,
-    // Empty, never undefined: renderTemplate treats undefined as an unknown
-    // token, and an unknown token is a refused send (September 18, 2026).
-    reviewScore: input.reviewScore ?? "",
+    // Always empty: an author is never sent a score. Empty and not undefined,
+    // so a saved template that still names the token sends (renderTemplate
+    // treats undefined as an unknown token, and that is a refused send).
+    reviewScore: "",
   };
 }
 
