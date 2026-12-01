@@ -454,13 +454,14 @@ export function Header() {
             <AlertDialogCancel>Stay signed in</AlertDialogCancel>
             <AlertDialogAction
               className="bg-amber-600 text-white hover:bg-amber-700 focus:ring-amber-600"
-              // Attendee-side roles land on their EVENT sign-in, staff on
-              // /login — see signOutCallbackUrl (owner report Aug 5, 2026).
+              // From an event's page an attendee lands on that event's
+              // sign-in; from anywhere else on the one sign-in door, never on
+              // "the first event they have" (signOutCallbackUrl; Dec 1, 2026).
               onClick={() =>
                 signOut({
                   callbackUrl: signOutCallbackUrl(
                     session?.user?.role,
-                    (isEventPage && currentEvent ? currentEvent : events[0]) ?? null,
+                    isEventPage && currentEvent ? currentEvent : null,
                   ),
                 })
               }

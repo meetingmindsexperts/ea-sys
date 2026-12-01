@@ -1,12 +1,16 @@
 /**
- * Sign-out landing (Aug 5, 2026, owner report): attendee-side roles must land
- * on their EVENT sign-in, not the internal /login. Pins the role matrix, the
- * re-login redirect params, and the no-event fallback.
+ * Sign-out landing (owner reports Aug 5 and Dec 1, 2026): from an event's page
+ * an attendee-side account lands on that EVENT's sign-in; from anywhere else on
+ * the one sign-in door with My account as the way back. Pins the role matrix,
+ * the re-login redirect params, the no-event fallback, and that the header
+ * never passes "the first event the account has".
  */
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { signOutCallbackUrl } from "@/lib/sign-out-target";
 
 const ev = { id: "ev1", slug: "MEHF2026" };
+const PORTAL = "/login?callbackUrl=%2Fmy-account";
 
 describe("signOutCallbackUrl", () => {
   it("staff roles keep the internal /login", () => {
@@ -29,16 +33,25 @@ describe("signOutCallbackUrl", () => {
     expect(signOutCallbackUrl("REGISTRANT", ev)).toBe("/e/MEHF2026/login?redirect=registration");
   });
 
-  it("falls back to /login when no event (or no slug) is resolvable", () => {
-    expect(signOutCallbackUrl("SUBMITTER", null)).toBe("/login");
-    expect(signOutCallbackUrl("SUBMITTER", undefined)).toBe("/login");
-    expect(signOutCallbackUrl("REGISTRANT", { id: "ev1", slug: null })).toBe("/login");
+  it("with no event on screen (My account, My reviews) an attendee lands on the one sign-in door, and signing in opens My account", () => {
+    expect(signOutCallbackUrl("SUBMITTER", null)).toBe(PORTAL);
+    expect(signOutCallbackUrl("SUBMITTER", undefined)).toBe(PORTAL);
+    expect(signOutCallbackUrl("REGISTRANT", { id: "ev1", slug: null })).toBe(PORTAL);
   });
 
-  it("an event that is over or not published has no sign-in page, so both roles get /login", () => {
+  // Owner, Dec 1, 2026: signing out of My account landed on MEHF2027's sign-in,
+  // because the header fell back to the first event the account was linked to.
+  it("the header passes the event on screen or nothing, never the first event of the account", () => {
+    const header = readFileSync("src/components/layout/header.tsx", "utf8");
+    const call = header.slice(header.indexOf("signOutCallbackUrl("), header.indexOf("signOutCallbackUrl(") + 200);
+    expect(call).toContain("isEventPage && currentEvent ? currentEvent : null");
+    expect(header).not.toMatch(/events\[0\]/);
+  });
+
+  it("an event that is over or not published has no sign-in page, so both roles get the one sign-in door", () => {
     for (const status of ["COMPLETED", "DRAFT", "CANCELLED"]) {
-      expect(signOutCallbackUrl("REGISTRANT", { ...ev, status })).toBe("/login");
-      expect(signOutCallbackUrl("SUBMITTER", { ...ev, status })).toBe("/login");
+      expect(signOutCallbackUrl("REGISTRANT", { ...ev, status })).toBe(PORTAL);
+      expect(signOutCallbackUrl("SUBMITTER", { ...ev, status })).toBe(PORTAL);
     }
     for (const status of ["PUBLISHED", "LIVE"]) {
       expect(signOutCallbackUrl("REGISTRANT", { ...ev, status })).toBe("/e/MEHF2026/login?redirect=registration");
