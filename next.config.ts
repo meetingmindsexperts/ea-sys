@@ -130,19 +130,26 @@ const nextConfig: NextConfig = {
   },
 
   // The image optimiser (/_next/image) is public: it fetches and resizes
-  // whatever a listed host serves, for anyone who asks. So a host goes here
-  // only when we store pictures on it, by its exact name, never as a wildcard
-  // over a service anyone can sign up to (Dec 1, 2026: the list held
-  // `*.supabase.co` and `*.eventsair.com`; no stored picture was on Supabase
-  // and every EventsAir one is on the host below). A deployment on the
-  // Supabase storage provider adds ITS OWN project host.
+  // whatever a listed address serves, for anyone who asks. So an address goes
+  // here only when our own pictures are on it: the exact host, the exact
+  // folder, never a wildcard over a service anyone can sign up to (Dec 1,
+  // 2026: the list held `*.supabase.co` and `*.eventsair.com`; no stored
+  // picture was on Supabase, and every EventsAir one is in the folder below).
+  // A deployment on the Supabase storage provider adds ITS OWN project host.
   // Pinned by __tests__/lib/next-config-image-hosts.test.ts.
   images: {
+    // The list is checked on the address asked for, not on where it redirects
+    // to. Neither address below redirects, so none is followed.
+    maximumRedirects: 0,
     remotePatterns: [
-      // Photos imported from EventsAir are hot-linked from its file store.
+      // Photos brought in from EventsAir before imports copied them to our own
+      // storage: still shown from EventsAir's file store, from OUR account's
+      // public folder there and nobody else's.
       {
         protocol: "https",
         hostname: "airdrive.eventsair.com",
+        port: "",
+        pathname: "/eventsairseasiaprod/production-meetingminds-public/**",
       },
       // Our own uploaded media is stored as ABSOLUTE URLs on the prod host
       // (e.g. https://events.meetingmindsgroup.com/uploads/media/.../x.jpg).

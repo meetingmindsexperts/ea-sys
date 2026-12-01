@@ -20,8 +20,14 @@ const code = block.split("\n").filter((line) => !line.trim().startsWith("//")).j
 const hosts = [...code.matchAll(/hostname:\s*"([^"]+)"/g)].map((m) => m[1]);
 
 describe("next.config.ts: the image optimiser's hosts", () => {
-  it("are exactly the two we store pictures on", () => {
+  it("are exactly the two our pictures are on", () => {
     expect(hosts).toEqual(["airdrive.eventsair.com", "**.meetingmindsgroup.com"]);
+  });
+
+  it("the EventsAir host is only our own account's public folder, on the default port", () => {
+    expect(code).toMatch(
+      /hostname:\s*"airdrive\.eventsair\.com",\s*port:\s*"",\s*pathname:\s*"\/eventsairseasiaprod\/production-meetingminds-public\/\*\*"/,
+    );
   });
 
   it("a wildcard covers only our own domain, and only its uploads", () => {
@@ -35,7 +41,21 @@ describe("next.config.ts: the image optimiser's hosts", () => {
     expect(code).not.toContain('"http"');
   });
 
-  it("SVG stays refused", () => {
+  // The list is read as text, so an entry written another way would not be
+  // seen above (review of 4ae479ad7). Each of these is a way to add a host:
+  // refused here, so adding one means writing it the plain way and changing
+  // the first test, which is the decision this file exists to force.
+  it("the list is written one plain way, so nothing can be added unseen", () => {
+    expect(code.match(/\{/g)).toHaveLength(hosts.length);
+    for (const other of ["new URL(", "...", "'", "`", '"hostname"']) expect(code, other).not.toContain(other);
+    const uncommented = source.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
+    expect(uncommented.match(/remotePatterns/g)).toHaveLength(1);
+    expect(uncommented).not.toMatch(/\bdomains\s*:/);
+    expect(uncommented).not.toContain("dangerouslyAllowLocalIP");
+  });
+
+  it("SVG stays refused and no redirect is followed", () => {
     expect(source).not.toContain("dangerouslyAllowSVG");
+    expect(source).toMatch(/maximumRedirects:\s*0,/);
   });
 });

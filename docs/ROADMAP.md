@@ -59,6 +59,17 @@ From the review of `{{profileFormAsks}}` (7e65e2ddb, Dec 1, 2026):
 10. **LOW: the email's list names "presentation" where the server has presentation uploads switched off.** The form drops that item when `presentationsAvailable()` is false (`speaker-form/[token]/route.ts`); the list (`buildSpeakerEmailContext`, and the speaker page's own send before it) does not, so the email asks for an item the form does not show. Production has uploads on. Fix: one helper (asked items less an unavailable presentation) for the form route, the dedicated send and the context.
 11. **LOW: a block token typed into a subject line, or placed in a saved template's TEXT part, goes out as markup**: `{{profileFormAsks}}` as `<ul ...>`, as `{{presentationDetails}}` does. A copy of a built-in template is fine (its text part uses the `...Text` form). Fix: both senders pass `renderAndWrap` the text form for the subject and the text part, as the bulk pipeline does for `{{recordingBlock}}`.
 
+## Image resizer: what the Dec 1 review left (recorded Dec 1, 2026): not started
+
+From the review of 4ae479ad7 (`images.remotePatterns` narrowed to our own folder on EventsAir and our own `/uploads/`). The package update (Next.js 16.4.6, which brings the fixed image library) is the real fix for what the resizer decodes; these narrow who can feed it.
+
+1. **LOW: our own uploads still reach the resizer, and any same-origin path is accepted** (`images.localPatterns` is unset). Any signed-in account can upload a photo (500 KB; the first bytes must be JPEG, PNG or WebP) to public `/uploads/photos/`, and the sponsor research tool saves a fetched logo by its declared type, not its bytes. Fix: `localPatterns` for `/uploads/photos/**` and `/uploads/media/**` only, and check the bytes in `research_sponsor`.
+2. **LOW: `**.meetingmindsgroup.com` is every subdomain at any depth and any port.** A subdomain on another platform, or a dangling DNS record, could feed the resizer. Fix: name the application's hosts one by one, `port: ""`. Decide with the one-instance work, where an organisation may get its own subdomain.
+3. **LOW: `downloadExternalPhoto` keeps any address containing `.supabase.co/storage/` as it is** (`src/lib/storage.ts`, also R2-L5), and the resizer now refuses that host, so such a photo is stored and then shows broken. Fix: keep it only on the Supabase provider and only for the project's own host; otherwise copy it to our storage like any other.
+4. **LOW: a hand-typed or API-written photo address on any other host is a broken picture** on the four places that resize a photo (the contact page, the public session page, the panelists card, the speakers preview); in `npm run dev` it is a thrown render error. Older than this change. Fix: `unoptimized` when the address does not start with `/uploads/`.
+5. **LOW: the certificate background loader has its own Supabase wildcard** (`REMOTE_PDF_HOST_ALLOWLIST` in `src/lib/certificates/pdf-loader.ts`): a server-side fetch from any Supabase project, written by staff only. On S3 no such address is ever made; it can be empty there.
+6. **Cleaner end state:** the 539 EventsAir photos are old rows (both imports now copy photos to our storage). A one-off copy of them lets the EventsAir entry be removed altogether.
+
 ## Payee profile: what the Dec 1 review left (recorded Dec 1, 2026): not started
 
 Review of `ba1a91f6c` (0 BLOCKER, 1 HIGH, 3 MED, 5 LOW). Fixed in the follow-up: the HIGH, M1, M3, L1, L2, L3. Left:

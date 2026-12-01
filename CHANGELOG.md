@@ -6,11 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-### Images: the resizer takes pictures only from the hosts we store on (December 1, 2026)
+### Images: the resizer fetches only from addresses our own pictures are on (December 1, 2026)
 
-Found while assessing the dependency audit. The image resizer (`/_next/image`) is a public route: it fetches a picture from any host on its list and resizes it for whoever asks. The list held `*.supabase.co` and `*.eventsair.com`, so it would fetch from any Supabase project and any EventsAir address, not only ours. Production was read first: no stored picture is on Supabase (photos, banners, logos, the media library), and every EventsAir one (539 photos, two draft banners) is on `airdrive.eventsair.com`.
+Found while assessing the dependency audit. The image resizer (`/_next/image`) is a public route: it fetches a picture from any address on its list and resizes it for whoever asks. The list held `*.supabase.co` and `*.eventsair.com`, so it would fetch from any Supabase project and any EventsAir address, not only ours. Production was read first: no stored picture is on Supabase (photos, banners, logos, the media library), and every EventsAir photo (539, brought in before imports copied photos to our own storage) is in one folder, our account's public one, on `airdrive.eventsair.com`.
 
-The list in `next.config.ts` is now that one EventsAir host and our own domain's `/uploads/`, pinned by `__tests__/lib/next-config-image-hosts.test.ts`. Nothing that displays today changes. A deployment on the Supabase storage provider must add its own project host. The package updates the audit asks for (Next.js, Sentry, the assistant SDK, zod, Prisma) are still to do.
+The list in `next.config.ts` is now that one folder on that one host, and `/uploads/` on our own domain; no redirect is followed. Pinned by `__tests__/lib/next-config-image-hosts.test.ts`. Nothing that displays today changes: the four places that resize a remote picture show a speaker's or a contact's photo. A deployment on the Supabase storage provider must add its own project host (docs/VERCEL_COMPATIBILITY.md). The package updates the audit asks for (Next.js, Sentry, the assistant SDK, zod, Prisma) are still to do.
+
+Checked on a local build: `example.com`, any Supabase address and any other EventsAir address are refused (400); a real stored EventsAir photo is resized (200); our own domain is accepted under `/uploads/` and refused elsewhere.
+
+Review of 4ae479ad7 (0 BLOCKER, 0 HIGH, 2 MED, 8 LOW; nothing that displays today breaks, no image column was missed, the remaining entries refuse look-alike hosts). Fixed: MED, the EventsAir host had no folder, and that host is a store other EventsAir customers also use; it is now our own folder only, on the default port. MED, the test read the list as text and an entry written another way (a `new URL(...)`, single quotes, a spread, `images.domains`) passed unseen; it now refuses those ways of writing one. LOW, the resizer followed redirects off the list; none is followed now (the stored addresses answer directly). LOW, wording here. In docs/ROADMAP.md: our own uploads still reach the resizer and any same-origin path is accepted; the wildcard over our own domain's subdomains; a photo address kept as it is when it names Supabase; a hand-typed photo address on another host shows as a broken picture; the certificate background loader's own Supabase wildcard.
 
 ### Email: `{{profileFormAsks}}` works in any email to speakers (December 1, 2026)
 

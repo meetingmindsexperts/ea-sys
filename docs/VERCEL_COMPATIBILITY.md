@@ -51,6 +51,8 @@ SUPABASE_SERVICE_ROLE_KEY=eyJ...
 SUPABASE_STORAGE_BUCKET=photos
 ```
 
+**Also (since Dec 1, 2026):** add that project's own host to `images.remotePatterns` in `next.config.ts` (the exact host, with `pathname: "/storage/v1/object/public/**"`). The list no longer accepts every `*.supabase.co`, so without it a speaker's or contact's photo stored there is refused by the image resizer on the pages that resize it.
+
 ### 3. Local Photo Serving Route
 
 **File:** `src/app/uploads/[...path]/route.ts`
