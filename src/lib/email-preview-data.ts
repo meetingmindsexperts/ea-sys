@@ -36,6 +36,7 @@ import { buildAbstractManagementLink } from "./abstract-notifications";
 import { webinarRecordingBlock, webinarRecordingShown } from "./webinar";
 import { replayEmailUrl, replayPageUrl, sessionReplayKind } from "./webinar/replay";
 import { RUNNING_BUILT_IN_ROLES } from "@/lib/session-roles";
+import { profileFormAsksVars, readEventProfileItems } from "@/lib/speaker-profile/constants";
 
 export async function buildRealPreviewOverrides(
   eventId: string,
@@ -97,6 +98,11 @@ export async function buildRealPreviewOverrides(
       // unlike the survey/agreement links it can be shown truthfully. This
       // CTA's whole purpose is where it goes, which a sample "#" hides.
       managementLink: buildAbstractManagementLink(event.slug),
+      // What this event's profile form asks its speakers for, so a preview
+      // with no speaker chosen lists what the send will (a fixed sample said
+      // "photo and presentation" while every speaker was sent five lines). A
+      // speaker's own list still wins in the one-speaker preview.
+      ...profileFormAsksVars(readEventProfileItems(event.settings)),
     };
 
     const session = event.eventSessions[0];

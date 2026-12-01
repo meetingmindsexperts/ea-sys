@@ -145,6 +145,17 @@ describe("buildRealPreviewOverrides", () => {
     expect(String(o.reviewLink)).toContain("my-reviews");
   });
 
+  it("lists what THIS event's profile form asks for, not a fixed sample (review of 7e65e2ddb)", async () => {
+    mockDb.event.findUnique.mockResolvedValue(eventRow({ settings: { speakerProfile: { items: ["photo", "bio"] } } }));
+    const chosen = await buildRealPreviewOverrides("evt-1");
+    expect(chosen.profileFormAsksText).toBe("- A recent headshot photo (JPG or PNG, under 500KB).\n- Your short biography, to review or write.");
+    expect(String(chosen.profileFormAsks)).not.toContain("presentation");
+    // An event that never chose asks for all five.
+    mockDb.event.findUnique.mockResolvedValue(eventRow());
+    const all = await buildRealPreviewOverrides("evt-1");
+    expect(String(all.profileFormAsks).match(/<li/g)).toHaveLength(5);
+  });
+
   it("returns {} for an unknown event", async () => {
     mockDb.event.findUnique.mockResolvedValue(null);
     expect(await buildRealPreviewOverrides("nope")).toEqual({});

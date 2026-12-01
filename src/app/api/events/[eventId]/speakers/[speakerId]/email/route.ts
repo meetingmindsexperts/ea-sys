@@ -196,6 +196,7 @@ export async function POST(req: Request, { params }: RouteParams) {
     // custom-notification template using {{presentationDetails}} rendered an
     // empty block (organizer-reported bug, July 16 2026).
     const context = await buildSpeakerEmailContext(eventId, speakerId);
+    if (!context) apiLogger.warn({ msg: "speaker-email:speaker-context-missing", eventId, speakerId, emailType: type });
 
     // The builders the bulk pipeline uses (email-token-values.ts): the event,
     // the person, the sender and the note, then the speaker's own title,

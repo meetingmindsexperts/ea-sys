@@ -86,6 +86,8 @@ vi.mock("@/lib/speaker-agreement", async (importOriginal) => {
       honorarium: "0.00",
       honorariumAmount: "0.00",
       honorariumCurrency: "",
+      profileFormAsks: '<ul><li>A recent headshot photo.</li></ul>',
+      profileFormAsksText: "- A recent headshot photo.",
     }),
     generateSpeakerAgreementDocx: vi.fn().mockResolvedValue(null),
     generateSpeakerAgreementPdf: vi.fn().mockResolvedValue(Buffer.from("%PDF-1.4 stub")),
@@ -233,6 +235,8 @@ describe("a saved template naming every token of its audience, sent from one per
     );
     expect(res.status, JSON.stringify(await res.json())).toBe(200);
     assertClean("speaker/saved template");
+    // The saved template names every speaker token: the profile form's list arrives as a list.
+    expect((sendEmailSpy.mock.calls[0][0] as { htmlContent: string }).htmlContent).toContain("<ul><li>A recent headshot photo.</li></ul>");
   });
 
   // A typed email from a person's record sees the tokens a typed email from

@@ -81,6 +81,8 @@ vi.mock("@/lib/speaker-agreement", async (importOriginal) => {
       honorarium: "0.00",
       honorariumAmount: "0.00",
       honorariumCurrency: "",
+      profileFormAsks: '<ul><li>A recent headshot photo.</li></ul>',
+      profileFormAsksText: "- A recent headshot photo.",
     }),
     generateSpeakerAgreementDocx: vi.fn().mockResolvedValue(null),
     generateSpeakerAgreementPdf: vi.fn().mockResolvedValue(Buffer.from("%PDF-1.4 stub")),
@@ -383,6 +385,13 @@ describe("bulk pipeline: a saved template naming every token of its audience ren
   it("a typed email to speakers that names the agreement link gets one, as a template does", async () => {
     await executeBulkEmail(typedInput("speakers", "Please sign: {{agreementLink}}"));
     expect((mockSendEmail.mock.calls[0][0] as { htmlContent: string }).htmlContent).toContain("Please sign: https://x.test/agree/abc");
+  });
+
+  // The helper types the same text as the subject, where a list has no place (ROADMAP: a block token in a subject).
+  it("a typed email to speakers that names the profile form's list carries it in the message as a list, not as escaped markup", async () => {
+    await executeBulkEmail(typedInput("speakers", "We ask for: {{profileFormAsks}}"));
+    const html = (mockSendEmail.mock.calls[0][0] as { htmlContent: string }).htmlContent;
+    expect(html).toContain("We ask for: <ul><li>A recent headshot photo.</li></ul></div>");
   });
 
   it("a typed email to speakers that names the profile form link carries the speaker's own, typed with spaces too", async () => {
