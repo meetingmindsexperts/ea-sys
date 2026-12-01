@@ -683,6 +683,26 @@ export function sumStageValue(deals: CrmBoardDeal[]): string | null {
   return formatDealValue(total, [...currencies][0]!);
 }
 
+const CLOSE_SOON_DAYS = 7;
+
+/**
+ * THE "needs attention" rule for a deal's expected close: an OPEN, unarchived deal
+ * whose close date is before today ("overdue") or within the next 7 days ("soon").
+ * Home's "Deals needing attention" and the board's cards both ask it.
+ */
+export function dealCloseUrgency(
+  deal: Pick<CrmBoardDeal, "status" | "archivedAt" | "expectedClose">,
+  now: Date,
+): "overdue" | "soon" | null {
+  if (deal.status !== "OPEN" || deal.archivedAt || !deal.expectedClose) return null;
+  const close = new Date(deal.expectedClose);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (close < startOfToday) return "overdue";
+  const soonCutoff = new Date(startOfToday);
+  soonCutoff.setDate(soonCutoff.getDate() + CLOSE_SOON_DAYS);
+  return close < soonCutoff ? "soon" : null;
+}
+
 // ── Change-log display ────────────────────────────────────────────────────────
 
 /** Human verb for each activity action. Unknown actions fall back to the raw code. */

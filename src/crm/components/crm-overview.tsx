@@ -54,9 +54,7 @@ import {
   useCrmTasks,
   useUpdateTask,
 } from "@/crm/hooks/use-crm-api";
-import { formatDealValue, personName, type CrmBoardDeal, type CrmTaskRow } from "@/crm/lib/crm-types";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { dealCloseUrgency, formatDealValue, personName, type CrmBoardDeal, type CrmTaskRow } from "@/crm/lib/crm-types";
 
 /** Money for a KPI/label — "—" when redacted or genuinely mixed (never a fake sum). */
 function money(v: number | null, currency: string | null, mixed?: boolean): string {
@@ -97,8 +95,6 @@ export function CrmOverview() {
   // Captured once per mount, not read during render — keeps the component pure
   // (react-hooks/purity) and the "overdue / closing soon" math stable for the view.
   const [now] = useState(() => new Date());
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const soonCutoff = new Date(startOfToday.getTime() + 7 * DAY_MS);
 
   const [newDealOpen, setNewDealOpen] = useState(false);
   const [newTaskOpen, setNewTaskOpen] = useState(false);
@@ -129,10 +125,11 @@ export function CrmOverview() {
     });
 
   // ── Deals needing attention: OPEN, with a close date that's overdue or ≤7 days ─
+  // One rule with the board's cards (dealCloseUrgency).
   const attentionDeals = (dealsQ.data ?? [])
-    .filter((d) => d.status === "OPEN" && !d.archivedAt && d.expectedClose)
-    .map((d) => ({ deal: d, close: new Date(d.expectedClose!) }))
-    .filter(({ close }) => close < soonCutoff)
+    .map((d) => ({ deal: d, urgency: dealCloseUrgency(d, now) }))
+    .filter(({ urgency }) => urgency !== null)
+    .map(({ deal, urgency }) => ({ deal, urgency, close: new Date(deal.expectedClose!) }))
     .sort((a, b) => a.close.getTime() - b.close.getTime());
 
   const unread = showInbox ? inboxQ.data?.unreadCount ?? 0 : 0;
@@ -241,12 +238,12 @@ export function CrmOverview() {
             )}
             {dealsPanel === "list" && (
               <ul className="divide-y">
-                {attentionDeals.slice(0, 6).map(({ deal, close }) => (
+                {attentionDeals.slice(0, 6).map(({ deal, close, urgency }) => (
                   <AttentionDealRow
                     key={deal.id}
                     deal={deal}
                     close={close}
-                    overdue={close < startOfToday}
+                    overdue={urgency === "overdue"}
                     canSeeValues={canSeeValues}
                     onOpen={() => router.push(`/crm/deals/${deal.id}`)}
                   />

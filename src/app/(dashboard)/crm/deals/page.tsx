@@ -19,8 +19,14 @@ import { useCan } from "@/hooks/use-can";
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, CheckSquare, Columns3, Handshake, Mail, Plus, Tag, Upload, X } from "lucide-react";
+import { Archive, CheckSquare, ChevronDown, Columns3, Handshake, Mail, Plus, Settings2, Tag, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EventCombobox } from "@/crm/components/event-combobox";
 import { ProjectCombobox } from "@/crm/components/project-combobox";
@@ -128,18 +134,6 @@ function DealsPageInner() {
           </Button>
           {canWrite && (
             <>
-              <Button variant="outline" onClick={() => setImportOpen(true)}>
-                <Upload className="mr-2 h-4 w-4" />
-                Import CSV
-              </Button>
-              <Button variant="outline" onClick={() => setManageStagesOpen(true)}>
-                <Columns3 className="mr-2 h-4 w-4" />
-                Manage stages
-              </Button>
-              <Button variant="outline" onClick={() => setManageDealTypesOpen(true)}>
-                <Tag className="mr-2 h-4 w-4" />
-                Deal types
-              </Button>
               <Button
                 variant="outline"
                 className={cn(!!eventId && CRM_CTA.email)}
@@ -150,6 +144,30 @@ function DealsPageInner() {
                 <Mail className="mr-2 h-4 w-4" />
                 Email sponsors
               </Button>
+              {/* Setting up the board is occasional work: one menu, so the row leads with what is done daily. */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline">
+                    <Settings2 className="mr-2 h-4 w-4" />
+                    Board setup
+                    <ChevronDown className="ml-1.5 h-3.5 w-3.5 opacity-60" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem onSelect={() => setManageStagesOpen(true)}>
+                    <Columns3 className="mr-2 h-4 w-4" />
+                    Manage stages
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setManageDealTypesOpen(true)}>
+                    <Tag className="mr-2 h-4 w-4" />
+                    Deal types
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                    <Upload className="mr-2 h-4 w-4" />
+                    Import CSV
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button className="btn-gradient text-white shadow-sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
                 New deal
@@ -160,7 +178,7 @@ function DealsPageInner() {
       </div>
 
       {/* ── Filter bar ─────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 p-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2 shadow-xs">
         <EventCombobox
           value={eventId || null}
           onChange={(v) => set({ event: v })}
@@ -292,11 +310,11 @@ function DealsPageInner() {
       {view === "board" && (
         <>
           <ListTruncationBanner meta={dealsMeta} shown={deals.length} noun="deals" />
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {deals.length} deal{deals.length === 1 ? "" : "s"}
+          <p className="text-sm text-muted-foreground tabular-nums">
+            <span className="font-semibold text-foreground">{deals.length}</span> deal{deals.length === 1 ? "" : "s"}
             {filtersActive && " match these filters"}
             {canSeeValues && sumStageValue(deals) && (
-              <> · {sumStageValue(deals)} total</>
+              <> · <span className="font-semibold text-foreground">{sumStageValue(deals)}</span> total</>
             )}
           </p>
           <DealBoard

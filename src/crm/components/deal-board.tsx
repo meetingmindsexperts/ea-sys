@@ -30,11 +30,12 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { Building2, CalendarClock, GripVertical, MessageSquare, CheckSquare } from "lucide-react";
+import { BriefcaseBusiness, Building2, CalendarClock, CalendarDays, GripVertical, MessageSquare, CheckSquare } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   CRM_DEAL_PIPELINE_LABELS,
+  dealCloseUrgency,
   formatDealValue,
   personName,
   sumStageValue,
@@ -53,6 +54,8 @@ interface DealBoardProps {
 
 export function DealBoard({ stages, deals, onMove, onOpenDeal, readOnly }: DealBoardProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  // Captured once per mount (react-hooks/purity): the cards' "overdue / closing soon" reads from it.
+  const [now] = useState(() => new Date());
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -109,6 +112,7 @@ export function DealBoard({ stages, deals, onMove, onOpenDeal, readOnly }: DealB
               deals={stageDeals}
               onOpenDeal={onOpenDeal}
               readOnly={readOnly}
+              now={now}
             />
           );
         })}
@@ -116,7 +120,7 @@ export function DealBoard({ stages, deals, onMove, onOpenDeal, readOnly }: DealB
 
       {/* The card follows the cursor; the original stays put until the server agrees. */}
       <DragOverlay>
-        {dragging ? <DealCard deal={dragging} isOverlay /> : null}
+        {dragging ? <DealCard deal={dragging} now={now} isOverlay /> : null}
       </DragOverlay>
     </DndContext>
   );
@@ -127,11 +131,13 @@ function StageColumn({
   deals,
   onOpenDeal,
   readOnly,
+  now,
 }: {
   stage: CrmStage;
   deals: CrmBoardDeal[];
   onOpenDeal: (d: CrmBoardDeal) => void;
   readOnly?: boolean;
+  now: Date;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id, disabled: readOnly });
   const total = sumStageValue(deals);
@@ -145,7 +151,7 @@ function StageColumn({
     <div
       ref={setNodeRef}
       className={cn(
-        "flex w-72 shrink-0 flex-col rounded-xl border bg-muted/30 transition-colors",
+        "flex w-72 shrink-0 flex-col rounded-xl border bg-muted/40 shadow-xs transition-colors",
         won && "border-emerald-200 bg-emerald-50/40 dark:border-emerald-950 dark:bg-emerald-950/20",
         lost && "border-rose-200 bg-rose-50/40 dark:border-rose-950 dark:bg-rose-950/20",
         isOver && "border-primary bg-primary/5 ring-1 ring-primary/20",
@@ -153,9 +159,10 @@ function StageColumn({
     >
       <div
         className={cn(
-          "sticky top-0 z-10 flex items-center justify-between gap-2 rounded-t-xl border-b bg-muted/60 px-3 py-2.5 backdrop-blur-sm",
-          won && "border-b-emerald-200 bg-emerald-100/70 dark:border-b-emerald-950 dark:bg-emerald-950/40",
-          lost && "border-b-rose-200 bg-rose-100/70 dark:border-b-rose-950 dark:bg-rose-950/40",
+          "sticky top-0 z-10 flex items-center justify-between gap-2 rounded-t-xl border-b border-t-[3px] border-t-primary/70 bg-card px-3 py-2.5",
+          // The coloured top edge says what kind of column it is: brand for open stages, the finish lines in their own colour.
+          won && "border-t-emerald-500 border-b-emerald-200 bg-emerald-50 dark:border-b-emerald-950 dark:bg-emerald-950/40",
+          lost && "border-t-rose-400 border-b-rose-200 bg-rose-50 dark:border-b-rose-950 dark:bg-rose-950/40",
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -168,12 +175,12 @@ function StageColumn({
           >
             {stage.name}
           </h3>
-          <span className="rounded-full bg-background px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
             {deals.length}
           </span>
         </div>
         {/* Null when money is redacted (MEMBER) — show nothing rather than a fake 0. */}
-        {total && <span className="shrink-0 text-xs font-semibold tabular-nums text-muted-foreground">{total}</span>}
+        {total && <span className="shrink-0 text-sm font-semibold tabular-nums">{total}</span>}
       </div>
 
       <div className="flex min-h-[500px] flex-1 flex-col gap-2 p-2">
@@ -188,6 +195,7 @@ function StageColumn({
               deal={deal}
               onOpen={() => onOpenDeal(deal)}
               readOnly={readOnly}
+              now={now}
             />
           ))
         )}
@@ -222,10 +230,12 @@ function DraggableDeal({
   deal,
   onOpen,
   readOnly,
+  now,
 }: {
   deal: CrmBoardDeal;
   onOpen: () => void;
   readOnly?: boolean;
+  now: Date;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: deal.id,
@@ -239,11 +249,12 @@ function DraggableDeal({
       <DealCard
         deal={deal}
         onOpen={onOpen}
+        now={now}
         dragHandle={
           readOnly ? null : (
             <button
               type="button"
-              className="cursor-grab touch-none text-muted-foreground/60 hover:text-muted-foreground active:cursor-grabbing"
+              className="cursor-grab touch-none rounded text-muted-foreground/50 transition-colors group-hover:text-muted-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
               aria-label={`Move ${deal.name}`}
               {...listeners}
               {...attributes}
@@ -257,6 +268,8 @@ function DraggableDeal({
   );
 }
 
+const CLOSE_URGENCY_LABEL = { overdue: "Past its expected close", soon: "Closes within a week" } as const;
+
 const CLOSED_STATUS_ACCENT: Record<string, string> = {
   WON: "border-l-2 border-l-emerald-400",
   LOST: "border-l-2 border-l-rose-300",
@@ -267,11 +280,13 @@ function DealCard({
   onOpen,
   dragHandle,
   isOverlay,
+  now,
 }: {
   deal: CrmBoardDeal;
   onOpen?: () => void;
   dragHandle?: React.ReactNode;
   isOverlay?: boolean;
+  now: Date;
 }) {
   const value = formatDealValue(deal.dealValue, deal.currency);
   const tasks = deal._count?.tasks ?? 0;
@@ -280,13 +295,16 @@ function DealCard({
   // A subtle left accent for closed deals (seen in the Won/Lost columns + archived
   // view) — status you can read at a glance without parsing a badge.
   const statusAccent = CLOSED_STATUS_ACCENT[deal.status] ?? "";
+  const urgency = dealCloseUrgency(deal, now);
 
   return (
     <div
       className={cn(
-        "group rounded-lg border bg-background p-3 shadow-sm transition-all",
+        "group rounded-lg border bg-card p-3 shadow-xs transition-[box-shadow,border-color,transform] duration-200",
         statusAccent,
-        onOpen && "hover:border-primary/40 hover:shadow-md",
+        // A small lift on hover, and a visible ring when the card is reached by keyboard.
+        onOpen && "hover:border-primary/40 hover:shadow-md motion-safe:hover:-translate-y-0.5",
+        "has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-ring",
         isOverlay && "rotate-2 shadow-lg ring-1 ring-primary/20",
       )}
     >
@@ -295,10 +313,10 @@ function DealCard({
         <button
           type="button"
           onClick={onOpen}
-          className={cn("min-w-0 flex-1 text-left", onOpen && "cursor-pointer")}
+          className={cn("min-w-0 flex-1 text-left focus-visible:outline-none", onOpen && "cursor-pointer")}
           disabled={!onOpen}
         >
-          <p className="text-sm font-medium leading-snug">{deal.name}</p>
+          <p className="text-sm font-semibold leading-snug">{deal.name}</p>
 
           {deal.company && (
             <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
@@ -310,7 +328,7 @@ function DealCard({
           <div className="mt-2 flex items-center gap-2">
             {/* A redacted value and a $0 deal are different facts. Tabular figures
                 keep the column of numbers aligned across cards. */}
-            <span className="shrink-0 text-sm font-semibold tabular-nums">
+            <span className="shrink-0 text-base font-semibold tabular-nums">
               {value ?? <span className="font-normal text-muted-foreground">—</span>}
             </span>
             {deal.pipeline && (
@@ -329,9 +347,10 @@ function DealCard({
             <div className="mt-1.5 flex">
               <Badge
                 variant="outline"
-                className="min-w-0 max-w-full overflow-hidden text-[10px]"
+                className="min-w-0 max-w-full gap-1 overflow-hidden border-transparent bg-muted text-[10px] text-muted-foreground"
                 title={deal.event.name}
               >
+                <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span className="truncate">{deal.event.name}</span>
               </Badge>
             </div>
@@ -341,9 +360,10 @@ function DealCard({
             <div className="mt-1.5 flex">
               <Badge
                 variant="outline"
-                className="min-w-0 max-w-full overflow-hidden border-violet-200 bg-violet-50 text-[10px] text-violet-700"
+                className="min-w-0 max-w-full gap-1 overflow-hidden border-violet-200 bg-violet-50 text-[10px] text-violet-700"
                 title={deal.project.event ? `${deal.project.name} (counts under ${deal.project.event.name})` : `${deal.project.name} (corporate project)`}
               >
+                <BriefcaseBusiness className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span className="truncate">{deal.project.name}</span>
               </Badge>
             </div>
@@ -356,8 +376,16 @@ function DealCard({
             </span>
             <span className="flex shrink-0 items-center gap-2.5 tabular-nums">
               {deal.expectedClose && (
-                <span className="flex items-center gap-1">
-                  <CalendarClock className="h-3 w-3" />
+                <span
+                  className={cn(
+                    "flex items-center gap-1",
+                    urgency === "overdue" && "font-medium text-rose-600 dark:text-rose-400",
+                    urgency === "soon" && "font-medium text-amber-700 dark:text-amber-400",
+                  )}
+                  title={urgency ? CLOSE_URGENCY_LABEL[urgency] : "Expected close"}
+                >
+                  <CalendarClock className="h-3 w-3" aria-hidden="true" />
+                  {urgency && <span className="sr-only">{CLOSE_URGENCY_LABEL[urgency]}: </span>}
                   {new Date(deal.expectedClose).toLocaleDateString()}
                 </span>
               )}
