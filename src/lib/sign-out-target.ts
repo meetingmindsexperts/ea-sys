@@ -30,7 +30,29 @@ export interface SignOutEventRef {
 const OPEN_STATUSES = new Set(["PUBLISHED", "LIVE"]);
 
 /** The one sign-in door, with My account as the way back. */
-const PORTAL_SIGN_IN = `/login?callbackUrl=${encodeURIComponent("/my-account")}`;
+export const PORTAL_SIGN_IN = `/login?callbackUrl=${encodeURIComponent("/my-account")}`;
+
+/**
+ * Whether an event has a sign-in page to land on. One that is over or not
+ * published shows "Event not found" there (Nov 10, 2026). The sign-out
+ * buttons on the public event pages (My registration, My group) ask it too.
+ */
+export function eventHasSignInPage(status: string | null | undefined): boolean {
+  return !status || OPEN_STATUSES.has(status);
+}
+
+/**
+ * The event on screen, for the header: the loaded event, else its row in the
+ * list while it is still loading. Never another event of the account.
+ */
+export function eventOnScreen<T extends SignOutEventRef>(
+  eventId: string | null | undefined,
+  current: T | null | undefined,
+  list: readonly T[],
+): T | null {
+  if (!eventId) return null;
+  return current ?? list.find((e) => e.id === eventId) ?? null;
+}
 
 export function signOutCallbackUrl(
   role: string | null | undefined,
@@ -40,7 +62,7 @@ export function signOutCallbackUrl(
   if (!event?.slug) return PORTAL_SIGN_IN;
   // An event that is over or not published has no sign-in page: it showed a
   // red "Event not found" straight after a normal sign-out (Nov 10, 2026).
-  if (event.status && !OPEN_STATUSES.has(event.status)) return PORTAL_SIGN_IN;
+  if (!eventHasSignInPage(event.status)) return PORTAL_SIGN_IN;
   if (role === "REGISTRANT") return `/e/${event.slug}/login?redirect=registration`;
   return `/e/${event.slug}/login?redirect=${encodeURIComponent(`/events/${event.id}/my-details`)}`;
 }

@@ -8,6 +8,7 @@ import { EventBannerBand } from "@/components/public/event-banner";
 import { format } from "date-fns";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { signOut, useSession } from "next-auth/react";
+import { PORTAL_SIGN_IN } from "@/lib/sign-out-target";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -905,8 +906,9 @@ export default function EventMyRegistrationPage() {
                 variant="ghost"
                 size="sm"
                 // `event` is null when the public API refused the slug (over, or not
-                // published): that event has no sign-in page to land on.
-                onClick={() => signOut({ callbackUrl: event ? `/e/${slug}/login?redirect=registration` : "/login" })}
+                // published): that event has no sign-in page to land on, so the
+                // one sign-in door with My account as the way back.
+                onClick={() => signOut({ callbackUrl: event ? `/e/${slug}/login?redirect=registration` : PORTAL_SIGN_IN })}
               >
                 <LogOut className="h-4 w-4 sm:mr-1.5" />
                 <span className="hidden sm:inline">Sign out</span>

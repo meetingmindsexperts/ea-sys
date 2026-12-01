@@ -18,6 +18,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AddGroupMembersDialog, type AddGroupMembersResultShape } from "@/components/public/add-group-members-dialog";
 import { useSession, signOut } from "next-auth/react";
+import { eventHasSignInPage, PORTAL_SIGN_IN } from "@/lib/sign-out-target";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -91,7 +92,7 @@ interface MyGroup {
   payerReference: string | null;
   payer: { name: string; contactName: string | null; email: string | null };
   event: {
-    id: string; name: string; slug: string; startDate: string; endDate: string | null;
+    id: string; name: string; slug: string; status?: string | null; startDate: string; endDate: string | null;
     venue: string | null; city: string | null; taxRate: number | null; taxLabel: string | null;
     bannerImage: string | null; bannerImageMobile: string | null;
     organizationName: string | null; primaryColor: string | null;
@@ -497,7 +498,8 @@ export default function MyGroupPage() {
               Organised by {group.event.organizationName}
             </p>
           ) : null}
-          <Button variant="ghost" size="sm" onClick={() => signOut({ callbackUrl: `/e/${slug}/login` })}>
+          {/* An event that is over or unpublished has no sign-in page (sign-out-target.ts). */}
+          <Button variant="ghost" size="sm" onClick={() => signOut({ callbackUrl: eventHasSignInPage(group.event.status) ? `/e/${slug}/login` : PORTAL_SIGN_IN })}>
             <LogOut className="mr-1.5 h-4 w-4" /> Sign out
           </Button>
         </div>

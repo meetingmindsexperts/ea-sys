@@ -46,7 +46,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { signOutCallbackUrl } from "@/lib/sign-out-target";
+import { eventOnScreen, signOutCallbackUrl } from "@/lib/sign-out-target";
 import { isTeamRole, receivesEventNotifications } from "@/lib/team-roles";
 import { useEvents, useEvent, useMyPortalSummary } from "@/hooks/use-api";
 import { NotificationBell } from "@/components/notifications/notification-bell";
@@ -461,7 +461,7 @@ export function Header() {
                 signOut({
                   callbackUrl: signOutCallbackUrl(
                     session?.user?.role,
-                    isEventPage && currentEvent ? currentEvent : null,
+                    eventOnScreen(isEventPage ? eventId : null, currentEvent, events),
                   ),
                 })
               }

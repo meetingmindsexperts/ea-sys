@@ -56,6 +56,8 @@ export async function GET(req: Request) {
             id: true,
             name: true,
             slug: true,
+            // Whether the event still has a sign-in page for Sign out to land on.
+            status: true,
             startDate: true,
             endDate: true,
             venue: true,
@@ -142,6 +144,7 @@ export async function GET(req: Request) {
           id: g.event.id,
           name: g.event.name,
           slug: g.event.slug,
+          status: g.event.status,
           startDate: g.event.startDate,
           endDate: g.event.endDate,
           venue: g.event.venue,
