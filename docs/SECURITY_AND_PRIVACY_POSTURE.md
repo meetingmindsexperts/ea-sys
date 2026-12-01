@@ -155,6 +155,86 @@ recorded rather than glossed over because "encrypted in practice" and "encryptio
 enforced" are different answers to the same question, and only the second one
 survives an audit.
 
+#### How to close open item 1 (written Dec 1, 2026; NOT DONE yet)
+
+Two settings, in this order. The first makes OUR side refuse an unencrypted
+connection; the second makes the DATABASE refuse one from anyone. Neither
+needs a code or schema change.
+
+**What `sslmode=require` does and does not do.** It requires TLS or fails
+(Prisma: "Require TLS or fail"; Supabase: "Always uses SSL, but does not verify
+the server certificate or hostname"). So it closes the silent fall-back to an
+unencrypted connection. It does not prove the server is Supabase: that is
+`verify-full`, which needs Supabase's CA certificate inside the containers and
+is not part of these steps (see the end).
+
+**Step 1. Test first, changing nothing.** On the Mumbai box. This builds each
+address with `sslmode=require` and connects with it; the `.env` file is only
+read. A failure here means stop, and nothing has changed.
+
+```bash
+cd /home/ubuntu/ea-sys
+for NAME in DIRECT_URL DATABASE_URL; do
+  U=$(grep -E "^${NAME}=" .env | head -1 | cut -d= -f2- | sed 's/^["'"'"']//;s/["'"'"']$//')
+  echo "== ${NAME}"
+  psql "${U%%\?*}?sslmode=require" -c '\conninfo' -c 'select 1 as ok'
+done
+```
+
+Each must print a line beginning `SSL connection (protocol: TLSv1.` and `ok = 1`.
+(`${U%%\?*}` drops the address's existing options for the test only: the pooled
+address carries options that only the application understands.)
+
+**Step 2. Add the option to both addresses** in `/home/ubuntu/ea-sys/.env`:
+
+- an address that already has a `?` gets `&sslmode=require` on the end;
+- an address with no `?` gets `?sslmode=require` on the end.
+
+`DIRECT_URL` is also what the hourly backup (`scripts/dr-pg-dump.sh`), the
+deploy's migration step and `psql` use, and they accept this option too. Then:
+
+```bash
+./scripts/deploy.sh
+```
+
+The deploy starts the new slot, asks it `/api/health` (which runs a query), and
+does NOT switch to it if the database cannot be reached: the old slot keeps
+serving with the old setting. To undo, take the option out and deploy again.
+
+**Step 3. Check.**
+
+```bash
+curl -s https://events.meetingmindsgroup.com/api/health          # "database": "connected"
+curl -s https://events.meetingmindsgroup.com/worker/health       # the worker reads the same .env
+tail -3 /home/ubuntu/cron-dr-db-backup.log                        # after the next full hour: a successful dump
+```
+
+Also add the same option to `DIRECT_URL` in `.env.prod` on each
+laptop that uses `npm run prod:psql`, and to the Vercel project's two database
+variables if that deployment is ever used.
+
+**Step 4. Make the database refuse unencrypted connections** (Supabase
+dashboard, Database Settings, SSL Configuration, "Enforce SSL on incoming
+connections"). Do it only AFTER steps 1 to 3, because, in Supabase's words,
+"Enforcing SSL immediately closes existing connections that don't use SSL", and
+it covers the pooler as well ("this setting governs both legs of the connection:
+client to pooler, and pooler to Postgres"). Before switching it on, think of
+anything else that connects to this database directly (an n8n workflow, a
+reporting tool, a laptop without step 3): it will be refused until it asks
+for TLS.
+
+**Then update this document:** the "Application to database" row becomes
+"Yes, required by the application and enforced by the database", and this
+open item is closed.
+
+**Not covered: verifying the server's certificate (`verify-full`).** `require`
+encrypts the connection but would accept any server that answers. Closing that
+needs Supabase's CA certificate (downloaded from the same SSL Configuration
+page) placed inside the web and worker containers and named in the connection
+options. The application's database client and the command-line tools name it
+differently, and it has not been tested here, so it is a separate piece of work
+with its own trial on a non-production database first.
+
 **Open item 2: live-stream ingest is unencrypted.** A webinar can optionally be
 broadcast through a media server we run ourselves instead of through Zoom. In
 that mode the presenter's software pushes video to us over **RTMP, a protocol
