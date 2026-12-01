@@ -129,21 +129,20 @@ const nextConfig: NextConfig = {
     ];
   },
 
-  // Allow Next.js Image optimization for Supabase Storage CDN URLs
+  // The image optimiser (/_next/image) is public: it fetches and resizes
+  // whatever a listed host serves, for anyone who asks. So a host goes here
+  // only when we store pictures on it, by its exact name, never as a wildcard
+  // over a service anyone can sign up to (Dec 1, 2026: the list held
+  // `*.supabase.co` and `*.eventsair.com`; no stored picture was on Supabase
+  // and every EventsAir one is on the host below). A deployment on the
+  // Supabase storage provider adds ITS OWN project host.
+  // Pinned by __tests__/lib/next-config-image-hosts.test.ts.
   images: {
     remotePatterns: [
+      // Photos imported from EventsAir are hot-linked from its file store.
       {
         protocol: "https",
-        hostname: "*.supabase.co",
-        pathname: "/storage/v1/object/public/**",
-      },
-      {
-        protocol: "https",
-        hostname: "api.eventsair.com",
-      },
-      {
-        protocol: "https",
-        hostname: "*.eventsair.com",
+        hostname: "airdrive.eventsair.com",
       },
       // Our own uploaded media is stored as ABSOLUTE URLs on the prod host
       // (e.g. https://events.meetingmindsgroup.com/uploads/media/.../x.jpg).

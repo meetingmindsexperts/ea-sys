@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Images: the resizer takes pictures only from the hosts we store on (December 1, 2026)
+
+Found while assessing the dependency audit. The image resizer (`/_next/image`) is a public route: it fetches a picture from any host on its list and resizes it for whoever asks. The list held `*.supabase.co` and `*.eventsair.com`, so it would fetch from any Supabase project and any EventsAir address, not only ours. Production was read first: no stored picture is on Supabase (photos, banners, logos, the media library), and every EventsAir one (539 photos, two draft banners) is on `airdrive.eventsair.com`.
+
+The list in `next.config.ts` is now that one EventsAir host and our own domain's `/uploads/`, pinned by `__tests__/lib/next-config-image-hosts.test.ts`. Nothing that displays today changes. A deployment on the Supabase storage provider must add its own project host. The package updates the audit asks for (Next.js, Sentry, the assistant SDK, zod, Prisma) are still to do.
+
 ### Email: `{{profileFormAsks}}` works in any email to speakers (December 1, 2026)
 
 Owner: "add it {{profileFormAsks}}". The built-in Speaker Profile Form Request says "We are asking you for:" and then lists what THIS speaker's form asks for (photo, bio, passport, cover letter, presentation: the organiser's choice for the event, or for that one speaker). Only the speaker page's own "send the form" filled that list, so a copy of the request made with Duplicate could not be sent to all speakers from Communications: the send was refused on the token (ROADMAP, the MED left from the review of cc58509fc).
