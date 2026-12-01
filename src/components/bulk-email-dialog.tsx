@@ -1823,7 +1823,7 @@ export function BulkEmailDialog({
                     always matching), so we just reassure them it's late-inclusive. */}
                 {effectiveSelectionMode === "selected" && fixedListOnly && (
                   <p className="text-xs font-medium text-primary">
-                    ✓ Sends to exactly the {recipientCount} {label} listed now. New {label} won&apos;t be added.
+                    ✓ Sends to exactly the {recipientCount} {label} listed now. New {label} will not be added.
                   </p>
                 )}
                 {!(effectiveSelectionMode === "selected" && fixedListOnly) && (effectiveSelectionMode === "selected" ? (
@@ -1861,7 +1861,7 @@ export function BulkEmailDialog({
                           Only the {recipientCount} selected now (fixed list)
                         </span>
                         <span className="block text-xs text-muted-foreground">
-                          Sends to exactly these rows. New {label} won&apos;t be added.
+                          Sends to exactly these rows. New {label} will not be added.
                         </span>
                       </button>
                     </div>

@@ -97,7 +97,27 @@ interface RegistrationItem {
   rowMoney?: { amountDue: number } | null;
 }
 
+/** The cards with a "Select by IDs" box. */
+type PasteAudience = "registrations" | "speakers";
+
+/** The paste box's words, per card: a speaker has no number. */
+const PASTE_WORDS: Record<PasteAudience, { intro: string; placeholder: string; matches: string }> = {
+  registrations: {
+    intro:
+      "Paste registration numbers, full IDs, or emails, one per line or separated by commas. The matching registrations open in the email composer, ready to send.",
+    placeholder: "002\n005\njane@example.com",
+    matches: "Matches a registration #, the full registration ID, or the attendee email.",
+  },
+  speakers: {
+    intro:
+      "Paste speakers' emails or full IDs, one per line or separated by commas. The matching speakers open in the email composer, ready to send.",
+    placeholder: "jane@example.com\nomar@example.com",
+    matches: "Matches the speaker's email or the full speaker ID.",
+  },
+};
+
 interface SpeakerItem {
+  id: string;
   status: string;
   email?: string;
   agreementAcceptedAt: string | null;
@@ -478,7 +498,9 @@ export default function CommunicationsPage() {
   // "Select by IDs" — paste a CSV column of registration #s / IDs / emails to
   // email exactly those registrations (the workflow the organizer used on the
   // registrations list: copy a column from a spreadsheet, bulk-act on it).
+  // Speakers too (Dec 1, 2026): they have no number, so an email or a full ID.
   const [selectByIdsOpen, setSelectByIdsOpen] = useState(false);
+  const [pasteAudience, setPasteAudience] = useState<PasteAudience>("registrations");
   const [pasteIds, setPasteIds] = useState("");
   const [matchResult, setMatchResult] = useState<{ matched: string[]; unmatched: string[] } | null>(null);
 
@@ -700,16 +722,28 @@ export default function CommunicationsPage() {
     setEmailDialogOpen(true);
   }
 
+  function openSelectByIds(audience: PasteAudience) {
+    setPasteAudience(audience);
+    setPasteIds("");
+    setMatchResult(null);
+    setSelectByIdsOpen(true);
+  }
+
+  /** The rows a pasted list is matched against: the card the box was opened from. */
+  const pasteRows = () =>
+    pasteAudience === "speakers"
+      ? speakers.map((s) => ({ id: s.id, serialId: null, attendee: { email: s.email } }))
+      : registrations;
+
   const handleMatchPastedIds = () =>
-    setMatchResult(resolvePastedIds(pasteIds, registrations));
+    setMatchResult(resolvePastedIds(pasteIds, pasteRows()));
 
   // Resolve the pasted ids → open the dialog in "selected" mode over exactly
-  // those registrations. Always registrations audience (the paste box is on the
-  // registrations card and matches registration #s / emails).
+  // those registrations or speakers (the card the paste box was opened from).
   function applyPastedSelection() {
-    const result = matchResult ?? resolvePastedIds(pasteIds, registrations);
+    const result = matchResult ?? resolvePastedIds(pasteIds, pasteRows());
     if (result.matched.length === 0) return;
-    setActiveAudience("registrations");
+    setActiveAudience(pasteAudience);
     setActiveSelectionMode("selected");
     setActiveRecipientIds(result.matched);
     setActiveStatusFilter(undefined);
@@ -875,7 +909,7 @@ export default function CommunicationsPage() {
               variant="outline"
               size="sm"
               className="w-full"
-              onClick={() => { setPasteIds(""); setMatchResult(null); setSelectByIdsOpen(true); }}
+              onClick={() => openSelectByIds("registrations")}
               disabled={registrations.length === 0}
             >
               <ListChecks className="mr-2 h-4 w-4" />
@@ -948,6 +982,21 @@ export default function CommunicationsPage() {
                 );
               })}
             </div>
+            )}
+
+            {/* Select by IDs — paste a spreadsheet column of emails to email
+                exactly those speakers. */}
+            {canSend && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              onClick={() => openSelectByIds("speakers")}
+              disabled={speakers.length === 0}
+            >
+              <ListChecks className="mr-2 h-4 w-4" />
+              Select by IDs
+            </Button>
             )}
 
             {/* Advanced filters — escape hatch for ad-hoc segments */}
@@ -1189,7 +1238,7 @@ export default function CommunicationsPage() {
       </div>
 
       {/* Bulk Email Dialog */}
-      {/* Select by IDs — paste a list, email exactly those registrations.
+      {/* Select by IDs — paste a list, email exactly those registrations or speakers.
           One long unbroken pasted token wraps, never widens the dialog (ui/dialog.tsx caps the column). */}
       <Dialog open={selectByIdsOpen} onOpenChange={(o) => { setSelectByIdsOpen(o); if (!o) setMatchResult(null); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[520px]">
@@ -1199,8 +1248,7 @@ export default function CommunicationsPage() {
               Select by IDs
             </DialogTitle>
             <DialogDescription>
-              Paste registration numbers, full IDs, or emails — one per line or separated by commas.
-              The matching registrations open in the email composer, ready to send.
+              {PASTE_WORDS[pasteAudience].intro}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-1">
@@ -1210,7 +1258,7 @@ export default function CommunicationsPage() {
                 id="comm-paste-ids"
                 value={pasteIds}
                 onChange={(e) => { setPasteIds(e.target.value); setMatchResult(null); }}
-                placeholder={"002\n005\njane@example.com"}
+                placeholder={PASTE_WORDS[pasteAudience].placeholder}
                 rows={7}
                 // The shared Textarea grows with its content (field-sizing-content),
                 // so rows alone is not a ceiling: a pasted column of 35+ ids pushed
@@ -1218,7 +1266,7 @@ export default function CommunicationsPage() {
                 className="max-h-60 overflow-y-auto font-mono text-sm"
               />
               <p className="text-xs text-muted-foreground">
-                Matches a registration #, the full registration ID, or the attendee email.
+                {PASTE_WORDS[pasteAudience].matches}
               </p>
             </div>
             {matchResult && (
@@ -1276,6 +1324,9 @@ export default function CommunicationsPage() {
         sessionRoleFilter={activeSessionRoleFilter}
         defaultEmailType={activeDefaultEmailType}
         recipientCountFor={recipientCountFor}
+        // A pasted list of speakers is a list no filter can express: a
+        // scheduled send keeps exactly it, never "everyone matching".
+        fixedListOnly={activeAudience === "speakers" && activeSelectionMode === "selected"}
       />
 
       <AbstractPickerDialog

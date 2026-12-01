@@ -84,8 +84,8 @@ describe("Communications page: each card waits for its own list", () => {
   });
 
   it.each([
-    ["registrations", ['openEmailDialog("registrations")', 'openTileDialog("registrations", tile)', 'renderSavedTemplates("registrations")', "setSelectByIdsOpen(true)"]],
-    ["speakers", ['openEmailDialog("speakers")', 'openTileDialog("speakers", tile)', 'renderSavedTemplates("speakers")']],
+    ["registrations", ['openEmailDialog("registrations")', 'openTileDialog("registrations", tile)', 'renderSavedTemplates("registrations")', 'openSelectByIds("registrations")']],
+    ["speakers", ['openEmailDialog("speakers")', 'openTileDialog("speakers", tile)', 'renderSavedTemplates("speakers")', 'openSelectByIds("speakers")']],
     ["abstracts", ['openEmailDialog("abstracts")', "setAbstractPickerOpen(true)"]],
     ["reviewers", ['openEmailDialog("reviewers")']],
   ])("every way to start a send to %s sits inside that card's wait", (what, actions) => {
