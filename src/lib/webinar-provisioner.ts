@@ -351,7 +351,9 @@ export async function provisionWebinar(
     // whatever mode it has; an unset mode there stays the Zoom embed. A clone
     // arrives already on Custom stream (the mode copies, Dec 1, 2026: MENA
     // HemeConnect Wave 2 had chat and Q&A hidden because its new Zoom webinar
-    // was never told to stream), so a saved Custom stream is set up too.
+    // was never told to stream), so a saved Custom stream is set up too; its
+    // mode stays saved if that fails, and opening the room then refuses with
+    // "Re-send stream settings to Zoom" (room route), so no one is stranded.
     const streamWanted =
       existingWebinar.viewingMode === "hls" || (!existingWebinar.viewingMode && !existingWebinar.autoCreated);
     const defaultToStream =
