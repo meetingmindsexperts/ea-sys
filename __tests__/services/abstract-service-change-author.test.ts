@@ -32,7 +32,8 @@ import { changeAbstractAuthor } from "@/services/abstract-service";
 import { AUTHOR_CHANGE_STATUSES, authorChangeRefusal } from "@/lib/abstract-author-change";
 
 const BASE = { eventId: "ev1", organizationId: "org1", userId: "org-user", abstractId: "ab1", speakerId: "sp-new", source: "rest" as const };
-const ABSTRACT = { id: "ab1", serialId: 178, status: "REJECTED", speakerId: "sp-old", eventSession: null };
+const OLD_AUTHOR = { firstName: "Dina", lastName: "O", email: "dina@example.com" };
+const ABSTRACT = { id: "ab1", serialId: 178, status: "REJECTED", speakerId: "sp-old", eventSession: null, sessionTopic: null, speaker: OLD_AUTHOR };
 const NEW_AUTHOR = { id: "sp-new", firstName: "Zaid", lastName: "G", email: "zaid@example.com", userId: "u-zaid" };
 
 beforeEach(() => {
@@ -69,7 +70,8 @@ describe("changeAbstractAuthor", () => {
       author: { id: "sp-new", firstName: "Zaid", lastName: "G" },
     });
     expect(mockDb.abstract.updateMany).toHaveBeenCalledWith({
-      where: { id: "ab1", eventId: "ev1", speakerId: "sp-old", status: "REJECTED" },
+      // Also guarded on having no place on the programme, by either link.
+      where: { id: "ab1", eventId: "ev1", speakerId: "sp-old", status: "REJECTED", eventSession: { is: null }, sessionTopic: { is: null } },
       data: { speakerId: "sp-new" },
     });
     expect(mockDb.auditLog.create).toHaveBeenCalledWith({
@@ -79,7 +81,12 @@ describe("changeAbstractAuthor", () => {
         action: "CHANGE_AUTHOR",
         entityType: "Abstract",
         entityId: "ab1",
-        changes: { source: "rest", fromSpeakerId: "sp-old", toSpeakerId: "sp-new", status: "REJECTED", ip: "1.2.3.4" },
+        // Names and addresses too: the old record can be deleted afterwards.
+        changes: {
+          source: "rest", fromSpeakerId: "sp-old", toSpeakerId: "sp-new",
+          from: { name: "Dina O", email: "dina@example.com" }, to: { name: "Zaid G", email: "zaid@example.com" },
+          status: "REJECTED", ip: "1.2.3.4",
+        },
       }),
     });
   });
@@ -97,6 +104,8 @@ describe("changeAbstractAuthor", () => {
     ["STATUS_LOCKED", () => mockDb.abstract.findFirst.mockResolvedValue({ ...ABSTRACT, status: "ACCEPTED" })],
     ["STATUS_LOCKED", () => mockDb.abstract.findFirst.mockResolvedValue({ ...ABSTRACT, status: "DRAFT" })],
     ["ON_PROGRAMME", () => mockDb.abstract.findFirst.mockResolvedValue({ ...ABSTRACT, eventSession: { id: "s1" } })],
+    // A topic in a session is the programme too (review of ab9445101).
+    ["ON_PROGRAMME", () => mockDb.abstract.findFirst.mockResolvedValue({ ...ABSTRACT, status: "SUBMITTED", sessionTopic: { id: "t1" } })],
   ] as const)("%s is refused, logged, and nothing is written", async (code, arrange) => {
     arrange();
     const result = await changeAbstractAuthor(BASE);

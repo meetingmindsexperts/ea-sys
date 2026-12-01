@@ -130,6 +130,9 @@ export async function GET(req: Request, { params }: RouteParams) {
             },
           },
         },
+        // The other way onto the programme: a topic in a session. The page asks
+        // both before it offers Change author (abstract-author-change.ts).
+        sessionTopic: { select: { id: true } },
       },
     });
 

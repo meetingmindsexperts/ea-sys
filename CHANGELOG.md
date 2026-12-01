@@ -16,6 +16,8 @@ The rule is `src/lib/abstract-author-change.ts`: a move is offered while the abs
 
 Checked in the browser on the local copy with a temporary organiser, two speaker records and one Not accepted abstract: the button under the author, the search by address, the move, the page then naming the new author, the database link and the audit row; signed in as the new author the abstract was on their list, and their own attempt to move it back was refused (403). Screenshots: `screenshots/2026-12-01-change-author/`.
 
+Review of ab9445101 (0 BLOCKER, 0 HIGH, 2 MED, 6 LOW; permissions, tenancy and scoping held). Fixed: MED, "on the programme" read only the abstract's own session, and an abstract placed as a topic in a session could still be moved; both links are now asked, by the page, the service and the guarded write. MED, the old author's own registration and travel grant stay with them and nothing said so; the dialog now does. LOW, the audit row keeps both people's names and addresses, since the old record holds no abstract afterwards and can be deleted; a failed read of the people list says so, where it read as an empty event. Left as they are: a decision email racing a move by milliseconds could reach the old author; the old author can afterwards be assigned as a reviewer of the abstract; the route's 429 is untested.
+
 ### Certificates, Issue tab: start the cover email from a saved template, and the Issue card comes first (December 1, 2026)
 
 Owner, for GCC Hub: "Richard wants to send [the thank-you email for faculty] and the CME certificate attached", then, of the Issue tab, "build it here" and "move issue certificates card to the top".

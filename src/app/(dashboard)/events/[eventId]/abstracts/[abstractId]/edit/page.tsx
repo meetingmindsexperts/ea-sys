@@ -584,7 +584,7 @@ function EditForm({ abstract, eventId, abstractId, tracks }: {
                     abstractLabel={formatAbstractSerial(abstract.serialId as number)}
                     author={speaker}
                     status={status}
-                    onProgramme={Boolean(abstract.eventSession)}
+                    onProgramme={Boolean(abstract.eventSession) || Boolean(abstract.sessionTopic)}
                   />
                 </div>
               )}

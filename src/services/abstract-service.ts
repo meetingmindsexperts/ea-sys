@@ -1724,6 +1724,10 @@ export type ChangeAbstractAuthorResult =
 
 const AUTHOR_SELECT = { id: true, firstName: true, lastName: true, email: true, userId: true } as const;
 
+function personSnapshot(p: { firstName: string; lastName: string; email: string } | null): { name: string; email: string } | null {
+  return p ? { name: `${p.firstName} ${p.lastName}`.trim(), email: p.email } : null;
+}
+
 export async function changeAbstractAuthor(input: ChangeAbstractAuthorInput): Promise<ChangeAbstractAuthorResult> {
   const { eventId, organizationId, abstractId, speakerId } = input;
   const refuse = (code: ChangeAbstractAuthorErrorCode, message: string): ChangeAbstractAuthorResult => {
@@ -1734,7 +1738,13 @@ export async function changeAbstractAuthor(input: ChangeAbstractAuthorInput): Pr
     const [abstract, newAuthor, assigned, reviewed] = await Promise.all([
       db.abstract.findFirst({
         where: { id: abstractId, eventId, event: { organizationId } },
-        select: { id: true, serialId: true, status: true, speakerId: true, eventSession: { select: { id: true } } },
+        select: {
+          id: true, serialId: true, status: true, speakerId: true,
+          // The two ways onto the programme: a session of its own, or a topic in one.
+          eventSession: { select: { id: true } },
+          sessionTopic: { select: { id: true } },
+          speaker: { select: { firstName: true, lastName: true, email: true } },
+        },
       }),
       db.speaker.findFirst({ where: { id: speakerId, eventId, event: { organizationId } }, select: AUTHOR_SELECT }),
       db.abstractReviewer.findMany({ where: { abstractId }, select: { userId: true, user: { select: { email: true } } } }),
@@ -1744,7 +1754,10 @@ export async function changeAbstractAuthor(input: ChangeAbstractAuthorInput): Pr
     if (!newAuthor) return refuse("SPEAKER_NOT_FOUND", "That person is not a speaker on this event");
     if (abstract.speakerId === newAuthor.id) return refuse("SAME_AUTHOR", "That person is already this abstract's author");
 
-    const refusal = authorChangeRefusal({ status: abstract.status, onProgramme: abstract.eventSession !== null });
+    const refusal = authorChangeRefusal({
+      status: abstract.status,
+      onProgramme: abstract.eventSession !== null || abstract.sessionTopic !== null,
+    });
     if (refusal) return refuse(refusal, AUTHOR_CHANGE_REFUSAL_WORDS[refusal]);
 
     // Nobody reviews their own abstract (isOwnAbstract, the rule the assignment
@@ -1761,10 +1774,15 @@ export async function changeAbstractAuthor(input: ChangeAbstractAuthorInput): Pr
       );
     }
 
-    // Guarded on what was read: a status change or another move in between
-    // matches nothing, and the organiser is told to look again.
+    // Guarded on what was read: a status change, another move, or a place on
+    // the programme given in between matches nothing, and the organiser is
+    // told to look again.
     const moved = await db.abstract.updateMany({
-      where: { id: abstractId, eventId, speakerId: abstract.speakerId, status: abstract.status },
+      where: {
+        id: abstractId, eventId, speakerId: abstract.speakerId, status: abstract.status,
+        eventSession: { is: null },
+        sessionTopic: { is: null },
+      },
       data: { speakerId: newAuthor.id },
     });
     if (moved.count === 0) {
@@ -1792,6 +1810,10 @@ export async function changeAbstractAuthor(input: ChangeAbstractAuthorInput): Pr
             source: input.source,
             fromSpeakerId: abstract.speakerId,
             toSpeakerId: newAuthor.id,
+            // Who they were, in words: the old record holds no abstract now and
+            // can be deleted, and an id alone would then name nobody.
+            from: personSnapshot(abstract.speaker),
+            to: personSnapshot(newAuthor),
             status: abstract.status,
             ...(input.requestIp ? { ip: input.requestIp } : {}),
           },

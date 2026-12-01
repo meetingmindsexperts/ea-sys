@@ -53,7 +53,7 @@ export function ChangeAuthorButton(props: Props) {
 
 function ChangeAuthorDialog({ eventId, abstractId, abstractLabel, author, onClose }: Props & { onClose: () => void }) {
   const queryClient = useQueryClient();
-  const { data: speakers = [], isLoading } = useSpeakers(eventId) as { data: SpeakerOption[] | undefined; isLoading: boolean };
+  const { data: speakers = [], isLoading, isError } = useSpeakers(eventId) as { data: SpeakerOption[] | undefined; isLoading: boolean; isError: boolean };
   const [speakerId, setSpeakerId] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -100,6 +100,8 @@ function ChangeAuthorDialog({ eventId, abstractId, abstractLabel, author, onClos
           <DialogDescription>
             Abstract {abstractLabel} moves from {authorName} to the person you choose. Its reviews, reviewers, number and
             status stay as they are. {authorName} will no longer see it, and the new author will. Nobody is emailed.
+            {" "}Each person&apos;s own registration for the event stays with them: {authorName} keeps theirs, and the new
+            author is not registered by this.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
@@ -115,9 +117,15 @@ function ChangeAuthorDialog({ eventId, abstractId, abstractLabel, author, onClos
             searchPlaceholder="Search by name or email"
             emptyText="No one on this event matches"
           />
-          <p className="text-xs text-muted-foreground">
-            Only people already on this event&apos;s Speakers page are listed. Add the person there first if they are missing.
-          </p>
+          {isError ? (
+            <p className="text-xs text-red-600">
+              The list of people could not be loaded. You may not have access to this event&apos;s Speakers page.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Only people already on this event&apos;s Speakers page are listed. Add the person there first if they are missing.
+            </p>
+          )}
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
