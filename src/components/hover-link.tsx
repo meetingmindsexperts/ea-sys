@@ -12,7 +12,8 @@
  * page's own data queued behind them (the server works one job at a time).
  *
  * This is the framework's own pattern for that: no fetch until the pointer,
- * the keyboard focus or a finger is on the link, then the default behaviour.
+ * the keyboard focus or a finger is on the link, the default behaviour while
+ * it is, and nothing again once it has left.
  * A click with the mouse is as fast as before; a tap on a touch screen waits
  * one round trip. Use it for a link that sits in a list or a menu of many;
  * a page's one main link can stay a plain `next/link`.
@@ -32,7 +33,12 @@ export function prefetchSetting(explicit: LinkProps["prefetch"] | undefined, wan
   return wanted ? null : false;
 }
 
-export function HoverLink({ prefetch, onMouseEnter, onFocus, onTouchStart, ...rest }: LinkProps) {
+export function HoverLink({ prefetch, onMouseEnter, onMouseLeave, onFocus, onBlur, onTouchStart, ...rest }: LinkProps) {
+  // Wanted only WHILE pointed at. A link left woken is a plain link again for
+  // as long as it stays mounted, and the sidebar stays mounted across pages:
+  // the framework asks again for every woken link it can see after each
+  // navigation, so the saving would wear off through a session (review of
+  // 21597a028). What was fetched while pointed at stays in the router's cache.
   const [wanted, setWanted] = useState(false);
   return (
     <Link
@@ -42,9 +48,17 @@ export function HoverLink({ prefetch, onMouseEnter, onFocus, onTouchStart, ...re
         setWanted(true);
         onMouseEnter?.(e);
       }}
+      onMouseLeave={(e) => {
+        setWanted(false);
+        onMouseLeave?.(e);
+      }}
       onFocus={(e) => {
         setWanted(true);
         onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setWanted(false);
+        onBlur?.(e);
       }}
       onTouchStart={(e) => {
         setWanted(true);

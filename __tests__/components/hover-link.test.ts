@@ -34,6 +34,7 @@ describe("prefetchSetting", () => {
 const HOVER_ONLY_FILES = [
   "src/components/layout/sidebar.tsx",
   "src/components/layout/header.tsx",
+  "src/components/layout/event-switcher.tsx",
   "src/components/agent/agent-launcher.tsx",
   "src/app/(dashboard)/events/[eventId]/page.tsx",
   "src/app/(dashboard)/events/[eventId]/event-actions.tsx",
@@ -45,15 +46,19 @@ const HOVER_ONLY_FILES = [
 describe("the shell and the event lists", () => {
   it.each(HOVER_ONLY_FILES)("%s uses HoverLink, never next/link", (file) => {
     const source = readFileSync(join(process.cwd(), file), "utf8");
-    expect(source).not.toMatch(/from "next\/link"/);
+    expect(source).not.toMatch(/from ["']next\/link["']/);
     expect(source).not.toMatch(/<Link\b/);
     expect(source).toMatch(/<HoverLink\b/);
   });
 
-  it("the wrapper hands on the caller's own handlers and wakes on pointer, focus and touch", () => {
+  it("the wrapper wakes on pointer, focus and touch, sleeps again on leave and blur, and hands on the caller's own handlers", () => {
     const source = readFileSync(join(process.cwd(), "src/components/hover-link.tsx"), "utf8");
-    for (const handler of ["onMouseEnter", "onFocus", "onTouchStart"]) {
-      expect(source, handler).toMatch(new RegExp(`${handler}=\\{\\(e\\) => \\{\\s*setWanted\\(true\\);\\s*${handler}\\?\\.\\(e\\);`));
-    }
+    const sets = (handler: string, value: boolean) =>
+      new RegExp(`${handler}=\\{\\((\\w+)\\) => \\{\\s*setWanted\\(${value}\\);\\s*${handler}\\?\\.\\(\\1\\);`);
+    for (const handler of ["onMouseEnter", "onFocus", "onTouchStart"]) expect(source, handler).toMatch(sets(handler, true));
+    // Left woken, a link is a plain link again and is asked for after every navigation.
+    for (const handler of ["onMouseLeave", "onBlur"]) expect(source, handler).toMatch(sets(handler, false));
+    // The one line that makes any of it take effect.
+    expect(source).toMatch(/prefetch=\{prefetchSetting\(prefetch, wanted\)\}/);
   });
 });

@@ -16,7 +16,7 @@
  * the Command, where Enter follows the link.
  */
 import { useState } from "react";
-import Link from "next/link";
+import { HoverLink } from "@/components/hover-link";
 import { Calendar, Check, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -100,13 +100,13 @@ export function EventSwitcher({
           </CommandList>
         </Command>
         <div className="border-t p-1">
-          <Link
+          <HoverLink
             href="/events"
             onClick={() => close(false)}
             className="flex items-center justify-center rounded-md px-2 py-1.5 text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
           >
             View All Events
-          </Link>
+          </HoverLink>
         </div>
       </PopoverContent>
     </Popover>
