@@ -285,6 +285,32 @@ describe("provisionWebinar — anchor Zoom re-attach (Aug 4, 2026)", () => {
     expect(mockEnqueue).toHaveBeenCalledWith("ev1", undefined);
   });
 
+  it("a re-attached Zoom webinar under Custom stream is told to stream (Dec 1, 2026)", async () => {
+    state.settings = { webinar: { sessionId: "anchor1", viewingMode: "hls" } };
+    mockDb.eventSession.findFirst.mockResolvedValue(ANCHOR);
+    mockZoom.isZoomConfigured.mockResolvedValue(true);
+    mockZoom.createZoomWebinar.mockResolvedValue({ id: 555, join_url: "https://zoom.us/j/555", start_url: "https://zoom.us/s/555", password: "pw" });
+    mockDb.zoomMeeting.create.mockResolvedValue({});
+    mockDb.zoomMeeting.findUnique.mockResolvedValue({ zoomMeetingId: "555" });
+
+    await provisionWebinar("ev1", { actorUserId: "u1" });
+    expect(mockLiveStream).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: "ev1", sessionId: "anchor1", action: "sync", userId: "u1" }),
+    );
+  });
+
+  it("a re-attached Zoom webinar on the Zoom embed is not streamed", async () => {
+    state.settings = { webinar: { sessionId: "anchor1" } };
+    mockDb.eventSession.findFirst.mockResolvedValue(ANCHOR);
+    mockZoom.isZoomConfigured.mockResolvedValue(true);
+    mockZoom.createZoomWebinar.mockResolvedValue({ id: 555, join_url: "https://zoom.us/j/555", start_url: "https://zoom.us/s/555", password: "pw" });
+    mockDb.zoomMeeting.create.mockResolvedValue({});
+    mockDb.zoomMeeting.findUnique.mockResolvedValue({ zoomMeetingId: "555" });
+
+    await provisionWebinar("ev1");
+    expect(mockLiveStream).not.toHaveBeenCalled();
+  });
+
   it("anchor without Zoom + org has no Zoom configured → not-configured, nothing created", async () => {
     state.settings = { webinar: { sessionId: "anchor1" } };
     mockDb.eventSession.findFirst.mockResolvedValue(ANCHOR);
@@ -453,6 +479,22 @@ describe("provisionWebinar — a new webinar starts in Custom stream (Oct 6, 202
     await provisionWebinar("ev1");
     expect(mockLiveStream).not.toHaveBeenCalled();
     expect(webinarSettings()?.viewingMode).toBeUndefined();
+  });
+
+  it("a clone that arrives on Custom stream has its new Zoom webinar told to stream (Dec 1, 2026)", async () => {
+    zoomOn();
+    state.settings = { webinar: { viewingMode: "hls" } };
+    await provisionWebinar("ev1");
+    expect(mockLiveStream).toHaveBeenCalledWith(expect.objectContaining({ eventId: "ev1", sessionId: "anchor1", action: "sync" }));
+    expect(webinarSettings()?.viewingMode).toBe("hls");
+  });
+
+  it("a clone on the Zoom embed is not streamed", async () => {
+    zoomOn();
+    state.settings = { webinar: { viewingMode: "zoom" } };
+    await provisionWebinar("ev1");
+    expect(mockLiveStream).not.toHaveBeenCalled();
+    expect(webinarSettings()?.viewingMode).toBe("zoom");
   });
 });
 

@@ -169,7 +169,7 @@ export async function provisionWebinar(
         let zoomStatus: ZoomProvisionStatus;
         try {
           zoomStatus = await attachZoomWebinarToAnchor(
-            { id: event.id, name: event.name, timezone: event.timezone, description: event.description, organizationId: event.organizationId },
+            { id: event.id, name: event.name, slug: event.slug, timezone: event.timezone, description: event.description, organizationId: event.organizationId },
             existingSession,
             existingWebinar,
             options?.actorUserId,
@@ -348,9 +348,14 @@ export async function provisionWebinar(
     // stream up in Zoom now, and only save the mode when that worked, so an
     // account without live streaming never strands attendees on "Getting the
     // stream ready". A re-run on an existing webinar (autoCreated) keeps
-    // whatever mode it has; an unset mode there stays the Zoom embed.
+    // whatever mode it has; an unset mode there stays the Zoom embed. A clone
+    // arrives already on Custom stream (the mode copies, Dec 1, 2026: MENA
+    // HemeConnect Wave 2 had chat and Q&A hidden because its new Zoom webinar
+    // was never told to stream), so a saved Custom stream is set up too.
+    const streamWanted =
+      existingWebinar.viewingMode === "hls" || (!existingWebinar.viewingMode && !existingWebinar.autoCreated);
     const defaultToStream =
-      zoomStatus === "created" && !existingWebinar.viewingMode && !existingWebinar.autoCreated
+      zoomStatus === "created" && streamWanted
         ? await setUpDefaultStream({
             organizationId: event.organizationId,
             eventId: event.id,
@@ -486,6 +491,7 @@ async function attachZoomWebinarToAnchor(
   event: {
     id: string;
     name: string;
+    slug: string;
     timezone: string | null;
     description: string | null;
     organizationId: string;
@@ -584,6 +590,19 @@ async function attachZoomWebinarToAnchor(
     { eventId: event.id, sessionId: anchor.id, zoomMeetingId: String(zoomResponse.id) },
     "webinar:zoom-webinar-reattached",
   );
+
+  // A new Zoom webinar under a Custom stream webinar is told to stream, as on a first provision
+  // (Dec 1, 2026). A failure is logged and leaves "Re-send stream settings to Zoom" as the fix.
+  if (webinarSettings.viewingMode === "hls") {
+    await setUpDefaultStream({
+      organizationId: event.organizationId,
+      eventId: event.id,
+      eventSlug: event.slug,
+      sessionId: anchor.id,
+      sessionName: event.name,
+      userId: actorUserId ?? "system",
+    });
+  }
 
   // The sequence emails need a joinUrl to render — now that one exists,
   // (re-)enqueue. Idempotent inside; fire-and-forget.
