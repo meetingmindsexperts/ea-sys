@@ -111,6 +111,8 @@ function paymentDueSentence(result: BadgePrintResult): string {
   return ` ${result.paymentDue} left out, payment due${namedNumbers(result)}. ${remedy}`;
 }
 
+const NO_BADGE_KINDS = "virtual, cancelled or refunded";
+
 /** "2 others in the selection get no badge (virtual, cancelled or refunded).", or empty. */
 function noBadgeSentence(result: BadgePrintResult): string {
   if (result.noBadge <= 0) return "";
@@ -140,8 +142,6 @@ export interface BadgeRefusal {
   /** How many still owe payment; only with BADGE_PAYMENT_REQUIRED. */
   blocked?: number;
 }
-
-const NO_BADGE_KINDS = "virtual, cancelled or refunded";
 
 function paymentRefusal(asked: number, paymentDue: number): BadgeRefusal {
   if (asked === 1) {
