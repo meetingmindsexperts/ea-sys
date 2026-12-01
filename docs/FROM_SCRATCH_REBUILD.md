@@ -163,7 +163,7 @@ Two packages that other scripts install lazily — do them now so nothing surpri
 
 Follow `infra/dr/user-data.sh` §3–§5b, which does exactly this:
 
-1. **`.env`** — pull the newest snapshot: `aws s3 cp s3://ea-sys-dr-singapore/env/<latest>.env /home/ubuntu/ea-sys/.env --region ap-southeast-1` (list with `aws s3 ls s3://ea-sys-dr-singapore/env/`). `chmod 600`, owner `ubuntu`.
+1. **`.env`** — pull the newest snapshot: `aws s3 cp s3://ea-sys-dr-singapore/env/<latest>.env /home/ubuntu/ea-sys/.env --region ap-southeast-1` (list with `aws s3 ls s3://ea-sys-dr-singapore/env/`). `chmod 600`, owner `ubuntu`. **Then add `PII_ENCRYPTION_KEY` by hand**: the snapshot leaves it out on purpose. It is in AWS Parameter Store (`/ea-sys/pii-encryption-key`, ap-southeast-1) and the password manager; without it passport numbers and bank details show `[cannot be read]` and new ones are stored plain (docs/SPEAKER_REIMBURSEMENT.md §10).
 2. **Repo** — clone `meetingmindsexperts/ea-sys` (branch `main`) using the `GITHUB_DR_TOKEN` that lives inside that `.env` (fine-grained PAT, Contents:read).
 3. **Dirs** — `mkdir -p public/uploads logs` (both are compose volume mounts).
 4. **Uploads** — **nothing to restore since 2026-09-07 (MAINT-002).** The files live in `s3://ea-sys-uploads` and the restored `.env` carries `STORAGE_PROVIDER=s3` + `S3_UPLOADS_BUCKET` + `S3_UPLOADS_REGION`; the box serves them on first boot through the role's `UploadsS3Storage` policy (1.1). The `public/uploads` mount can stay empty. Only if you must run on `STORAGE_PROVIDER=local` (Mumbai S3 unreachable): `sudo aws s3 sync s3://ea-sys-dr-singapore/uploads/ public/uploads/ --region ap-southeast-1` (mirror is hourly from the bucket; ≤60 min stale). Region moves: [REGION_MOVE.md](REGION_MOVE.md).

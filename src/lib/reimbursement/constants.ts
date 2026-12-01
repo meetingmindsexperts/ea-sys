@@ -140,6 +140,19 @@ export const claimLineSchema = z.object({
 });
 export type ClaimLine = z.infer<typeof claimLineSchema>;
 
+/**
+ * A passport number as a form may send it. The stored form of an ENCRYPTED
+ * value starts "enc:v1:" (secret-fields.ts): a typed value starting so would
+ * be taken for one, read as unreadable for ever and never converted. No real
+ * passport number does, so it is simply refused.
+ */
+export const passportNumberSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(50)
+  .refine((v) => !v.toLowerCase().startsWith("enc:"), { message: "This is not a valid passport number." });
+
 export const bankDetailsSchema = z
   .object({
     beneficiaryName: z.string().trim().min(2).max(200),
@@ -192,7 +205,7 @@ export function storedBankDetails(bank: BankDetails): StoredBankDetails {
 export const payeeProfileInputSchema = z.object({
   fullName: z.string().trim().min(2).max(200),
   nationality: z.string().trim().min(2).max(100),
-  passportNumber: z.string().trim().min(3).max(50),
+  passportNumber: passportNumberSchema,
   country: z.string().trim().max(100).optional().or(z.literal("")),
   bankDetails: bankDetailsSchema,
 });
@@ -236,7 +249,7 @@ export const reimbursementSubmitSchema = z.object({
   // that sends `email` parses fine; the value is simply never read.
   phone: z.string().trim().max(50).optional().or(z.literal("")),
   nationality: z.string().trim().min(2).max(100),
-  passportNumber: z.string().trim().min(3).max(50),
+  passportNumber: passportNumberSchema,
   roleAtEvent: z.string().trim().min(2).max(100),
 
   // Expense lines only. The honorarium / speaker fee is NOT the speaker's to

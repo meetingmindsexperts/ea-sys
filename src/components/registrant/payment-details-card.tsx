@@ -52,7 +52,7 @@ interface OwnProfile {
 type View =
   | { available: false }
   | { available: true; confirmed: false }
-  | { available: true; confirmed: true; profile: OwnProfile | null; claims: Claim[] };
+  | { available: true; confirmed: true; profile: OwnProfile | null; claims: Claim[]; detailsUnavailable?: boolean };
 
 const QUERY_KEY = ["payee-profile"];
 
@@ -135,7 +135,16 @@ export function PaymentDetailsCard() {
       {view.confirmed ? (
         <>
           <ClaimsList claims={view.claims} />
-          <DetailsForm profile={view.profile} />
+          {view.detailsUnavailable ? (
+            <Card className="gap-0 py-0">
+              <CardContent className="p-4 text-sm sm:p-6">
+                Your saved payment details cannot be shown right now. They have not been changed. Please try again later, or
+                contact the organising team.
+              </CardContent>
+            </Card>
+          ) : (
+            <DetailsForm profile={view.profile} />
+          )}
         </>
       ) : (
         <Card className="gap-0 py-0">

@@ -67,6 +67,38 @@ describe("writing", () => {
   });
 });
 
+describe("the switch on without a key", () => {
+  it("writes plain and says so loudly, once: a box restored from the settings backup starts exactly so", async () => {
+    vi.resetModules();
+    const fresh = await import("@/lib/reimbursement/secret-fields");
+    delete process.env.PII_ENCRYPTION_KEY;
+    process.env.PII_ENCRYPTION_WRITE = "true";
+    expect(fresh.sealText("P1234567")).toBe("P1234567");
+    expect(fresh.sealText("P7654321")).toBe("P7654321");
+    const loud = mockLogger.error.mock.calls.filter(([entry]) => entry.msg === "secret-fields:switch-on-without-key");
+    expect(loud).toHaveLength(1);
+    // The switch simply off is a choice, and is not an error.
+    process.env.PII_ENCRYPTION_WRITE = "false";
+    vi.resetModules();
+    mockLogger.error.mockClear();
+    const off = await import("@/lib/reimbursement/secret-fields");
+    off.sealText("P1");
+    expect(mockLogger.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("a value cut short", () => {
+  it("is refused: a shortened authentication tag or a wrong-length IV never decrypts", () => {
+    const sealed = sealText("P1234567");
+    const [iv, tag, data] = sealed.slice("enc:v1:".length).split(".");
+    const shortTag = Buffer.from(tag, "base64url").subarray(0, 4).toString("base64url");
+    expect(openText(`enc:v1:${iv}.${shortTag}.${data}`, "t")).toEqual({ ok: false });
+    const shortIv = Buffer.from(iv, "base64url").subarray(0, 8).toString("base64url");
+    expect(openText(`enc:v1:${shortIv}.${tag}.${data}`, "t")).toEqual({ ok: false });
+    expect(openText(sealed, "t")).toEqual({ ok: true, value: "P1234567" });
+  });
+});
+
 describe("reading", () => {
   it("reads both forms: what was encrypted, and what was stored plain before", () => {
     expect(openText(sealText("P1234567"), "t")).toEqual({ ok: true, value: "P1234567" });
@@ -108,8 +140,11 @@ describe("reading", () => {
     expect(mockLogger.error).toHaveBeenLastCalledWith({ msg: "secret-fields:unreadable", what: "t", hasKey: false });
 
     process.env.PII_ENCRYPTION_KEY = "test-key-one";
-    const tampered = text.slice(0, -2) + (text.endsWith("A") ? "B" : "A") + text.slice(-1);
-    expect(openText(tampered, "t")).toEqual({ ok: false });
+    // One bit of the encrypted data flipped: always a different value, whatever the random bytes were.
+    const [iv, tag, data] = text.slice("enc:v1:".length).split(".");
+    const flipped = Buffer.from(data, "base64url");
+    flipped[0] ^= 1;
+    expect(openText(`enc:v1:${iv}.${tag}.${flipped.toString("base64url")}`, "t")).toEqual({ ok: false });
     expect(openText("enc:v1:not-a-real-value", "t")).toEqual({ ok: false });
     expect(JSON.stringify(mockLogger.error.mock.calls)).not.toContain("P1234567");
   });
@@ -140,7 +175,7 @@ describe("the one-off conversion (scripts/encrypt-reimbursement-details.ts)", ()
   const row = (over: Record<string, unknown> = {}) => ({ id: "r1", passportNumber: "P1234567", bankDetails: BANK, updatedAt: new Date(), ...over });
 
   it("encrypts a plain row, and what it writes decrypts to exactly what was there", () => {
-    const plan = planRow(row(), false);
+    const plan = planRow(row(), "encrypt");
     if (plan.action !== "write") throw new Error("expected a write");
     expect(isSealed(plan.passportNumber)).toBe(true);
     expect(isSealed(plan.bankDetails)).toBe(true);
@@ -149,13 +184,13 @@ describe("the one-off conversion (scripts/encrypt-reimbursement-details.ts)", ()
   });
 
   it("is idempotent: an encrypted row, or one holding neither value, is left alone", () => {
-    expect(planRow(row({ passportNumber: sealNow("P1"), bankDetails: sealNow(JSON.stringify(BANK)) }), false)).toEqual({ action: "leave" });
-    expect(planRow(row({ passportNumber: null, bankDetails: null }), false)).toEqual({ action: "leave" });
+    expect(planRow(row({ passportNumber: sealNow("P1"), bankDetails: sealNow(JSON.stringify(BANK)) }), "encrypt")).toEqual({ action: "leave", otherKey: false });
+    expect(planRow(row({ passportNumber: null, bankDetails: null }), "encrypt")).toEqual({ action: "leave", otherKey: false });
   });
 
   it("converts only the value that is still plain on a half-converted row", () => {
     const sealedPassport = sealNow("P1234567");
-    const plan = planRow(row({ passportNumber: sealedPassport }), false);
+    const plan = planRow(row({ passportNumber: sealedPassport }), "encrypt");
     if (plan.action !== "write") throw new Error("expected a write");
     expect(plan.passportNumber).toBe(sealedPassport);
     expect(isSealed(plan.bankDetails)).toBe(true);
@@ -163,18 +198,45 @@ describe("the one-off conversion (scripts/encrypt-reimbursement-details.ts)", ()
 
   it("--undo writes the plain values back, and leaves a plain row alone", () => {
     const sealed = row({ passportNumber: sealNow("P1234567"), bankDetails: sealNow(JSON.stringify(BANK)) });
-    expect(planRow(sealed, true)).toEqual({ action: "write", passportNumber: "P1234567", bankDetails: BANK });
-    expect(planRow(row(), true)).toEqual({ action: "leave" });
+    expect(planRow(sealed, "undo")).toEqual({ action: "write", passportNumber: "P1234567", bankDetails: BANK });
+    expect(planRow(row(), "undo")).toEqual({ action: "leave", otherKey: false });
   });
 
   it("--undo with the wrong key writes nothing for the row", () => {
     const sealed = row({ passportNumber: sealNow("P1234567") });
     process.env.PII_ENCRYPTION_KEY = "another-key";
-    expect(planRow(sealed, true)).toEqual({ action: "unreadable" });
+    expect(planRow(sealed, "undo")).toEqual({ action: "unreadable" });
+  });
+
+  it("--rekey moves a value from the previous key to the current one in ONE write, never through plain text (review of 504a6704c)", () => {
+    const old = row({ passportNumber: sealNow("P1234567"), bankDetails: sealNow(JSON.stringify(BANK)) });
+    process.env.PII_ENCRYPTION_KEY_PREVIOUS = "test-key-one";
+    process.env.PII_ENCRYPTION_KEY = "test-key-two";
+
+    // The ordinary run leaves them, and SAYS they are still under another key.
+    expect(planRow(old, "encrypt")).toEqual({ action: "leave", otherKey: true });
+
+    const plan = planRow(old, "rekey");
+    if (plan.action !== "write") throw new Error("expected a write");
+    expect(isSealed(plan.passportNumber)).toBe(true);
+    expect(isSealed(plan.bankDetails)).toBe(true);
+    // Readable with the new key alone: the previous key can now go.
+    delete process.env.PII_ENCRYPTION_KEY_PREVIOUS;
+    expect(textOrNull(plan.passportNumber, "t")).toBe("P1234567");
+    expect(jsonOrNull(plan.bankDetails, "t")).toEqual(BANK);
+    // And a second --rekey has nothing left to move.
+    expect(planRow({ ...old, passportNumber: plan.passportNumber, bankDetails: plan.bankDetails }, "rekey")).toEqual({ action: "leave", otherKey: false });
+  });
+
+  it("--rekey leaves plain values alone (that is --write's job) and writes nothing for a value no key opens", () => {
+    expect(planRow(row(), "rekey")).toEqual({ action: "leave", otherKey: false });
+    const lost = row({ passportNumber: sealNow("P1234567") });
+    process.env.PII_ENCRYPTION_KEY = "test-key-two";
+    expect(planRow(lost, "rekey")).toEqual({ action: "unreadable" });
   });
 
   it("works whatever the write switch says: converting is a deliberate act", () => {
     process.env.PII_ENCRYPTION_WRITE = "false";
-    expect(planRow(row(), false).action).toBe("write");
+    expect(planRow(row(), "encrypt").action).toBe("write");
   });
 });

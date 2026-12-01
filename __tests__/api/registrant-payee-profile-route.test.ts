@@ -101,6 +101,14 @@ describe("PUT /api/registrant/payee-profile", () => {
     });
   });
 
+  it("answers 503 when the saved details cannot be read on this machine, so the page says nothing was changed", async () => {
+    mockService.updatePayeeProfileFromAccount.mockResolvedValue({ ok: false, code: "DETAILS_UNAVAILABLE", message: "Your saved details are not available right now. Nothing was changed." });
+    const res = await PUT(put(details));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "DETAILS_UNAVAILABLE" });
+    expect(mockLogger.warn).toHaveBeenCalledWith(expect.objectContaining({ msg: "payee-profile:save-unavailable", userId: "u1" }));
+  });
+
   it("refuses an account that has not proven its address: 403, nothing written", async () => {
     mockScope.mockResolvedValue({ userId: "u1", email: "jane@example.com", confirmed: false });
     mockService.loadPayeeAccountView.mockResolvedValue({ available: true, confirmed: false });

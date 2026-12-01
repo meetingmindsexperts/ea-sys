@@ -586,6 +586,19 @@ For honesty:
    Full reasoning and the other regional pieces (SES, ECR, alarms):
    [docs/REGION_MOVE.md](../docs/REGION_MOVE.md) scenario B.
 
+   **Add the encryption key by hand.** The `.env` snapshot carries no
+   `PII_ENCRYPTION_KEY` on purpose (it would sit beside the database dumps).
+   Without it, staff see `[cannot be read]` for passport numbers and bank
+   details, new ones are stored PLAIN, and the log says
+   `secret-fields:switch-on-without-key`. Fetch it and add it before taking
+   traffic, then deploy again:
+   ```bash
+   aws ssm get-parameter --name /ea-sys/pii-encryption-key --with-decryption --region ap-southeast-1 --query Parameter.Value --output text
+   # add PII_ENCRYPTION_KEY=<that value> to /home/ubuntu/ea-sys/.env, then:
+   bash scripts/deploy.sh
+   ```
+   (docs/SPEAKER_REIMBURSEMENT.md section 10.)
+
 3. **Copy the new public IP.**
    ```bash
    terraform output public_ip

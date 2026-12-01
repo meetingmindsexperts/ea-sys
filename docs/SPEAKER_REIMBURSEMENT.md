@@ -520,6 +520,10 @@ then `./scripts/deploy.sh`, so the web and worker containers are made again
 with it (all three load `.env`). Nothing changes yet: values are still written
 plain. Open a submitted claim in the console to confirm it still reads.
 
+If the Vercel deployment is ever used against the production database, give
+it the same two settings: a deployment without the key shows
+`[cannot be read]` and stores new values plain.
+
 **D. Start encrypting new values.** Add `PII_ENCRYPTION_WRITE=true` to the same
 file and run `./scripts/deploy.sh` again.
 
@@ -535,21 +539,44 @@ it, skips a row somebody changed meanwhile (run it again), and prints counts
 and ids only.
 
 **F. Check.** Open one submitted claim in the console, download its PDF and
-the CSV: the details read as before. `npm run prod:psql` on the same claim
-shows `enc:v1:...`.
+the CSV: the details read as before. Then `npm run prod:psql`: this must
+answer 0 and 0 (nothing left plain):
+
+```sql
+SELECT (SELECT count(*) FROM "SpeakerReimbursement" WHERE "passportNumber" NOT LIKE 'enc:v1:%' OR jsonb_typeof("bankDetails") = 'object'),
+       (SELECT count(*) FROM "PayeeProfile" WHERE "passportNumber" NOT LIKE 'enc:v1:%' OR jsonb_typeof("bankDetails") = 'object');
+```
+
+**The switch on without a key is an error, and says so**: values are then
+written plain and the log carries `secret-fields:switch-on-without-key` (once
+per process). A box restored from the settings backup starts in that state.
 
 ### 10.2 The way back
 
 - **Stop encrypting:** set `PII_ENCRYPTION_WRITE=false`, deploy. Encrypted
   values still read (the key is still there); new ones are written plain.
-- **Back to plain text everywhere:** the above, then
-  `docker exec ea-sys-worker npx tsx scripts/encrypt-reimbursement-details.ts --undo --write`.
+- **Back to plain text everywhere:** the above FIRST (or the running image
+  goes on encrypting new values), then
+  `docker exec ea-sys-worker npx tsx scripts/encrypt-reimbursement-details.ts --undo --write`,
+  then the same without `--write`: it must report nothing left to make plain.
 - **An image OLDER than this code cannot read an encrypted value**: it would
-  show `enc:v1:...` to finance. Before rolling the image back past this
-  change, run the `--undo --write` above first (docs/ROLLBACK.md).
-- **Rotating the key:** put the old key in `PII_ENCRYPTION_KEY_PREVIOUS`, the
-  new one in `PII_ENCRYPTION_KEY`, deploy, run the script with `--undo --write`
-  then `--write`, then remove the previous key.
+  show `enc:v1:...` to finance, and the older worker image has no undo
+  script. Before rolling the image back past this change, do the three steps
+  above, in that order (docs/ROLLBACK.md).
+- **Rotating the key.** Never through plain text:
+  1. Put the old key in `PII_ENCRYPTION_KEY_PREVIOUS`, the new one in
+     `PII_ENCRYPTION_KEY` (and in Parameter Store and the password manager),
+     deploy. Everything still reads; new values use the new key.
+  2. `... encrypt-reimbursement-details.ts --rekey` (dry run), then
+     `--rekey --write`: each value still under the old key is decrypted and
+     encrypted again under the new one in ONE write.
+  3. Run `--rekey` once more. Only when it reports nothing "still under
+     another key" and nothing that "could not be decrypted", remove
+     `PII_ENCRYPTION_KEY_PREVIOUS` and deploy. A value left under the old key
+     when it is removed is lost.
+- **My account on a machine without the key** says the saved details cannot be
+  shown right now, and refuses a save (503 `DETAILS_UNAVAILABLE`): blank fields
+  would be retyped and saved over details that are still there.
 
 ### 10.3 Checked on the local copy (Dec 1, 2026)
 

@@ -394,7 +394,7 @@ describe("loadPayeeAccountView (My account)", () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(null);
     mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
     mockDb.speakerReimbursement.findMany.mockResolvedValue([]);
-    expect(await loadPayeeAccountView(account)).toEqual({ available: true, confirmed: true, profile: null, claims: [] });
+    expect(await loadPayeeAccountView(account)).toEqual({ available: true, confirmed: true, detailsUnavailable: false, profile: null, claims: [] });
   });
 });
 
@@ -426,11 +426,22 @@ describe("updatePayeeProfileFromAccount", () => {
     expect(call.update).not.toHaveProperty("passportUrl");
   });
 
+  it("saving the same bank details again is not a change, whatever order the database returns their keys in", async () => {
+    const reordered = { swift: "CHASUS33", iban: null, bankName: "Chase Bank", accountNumber: "12345678", beneficiaryName: "Jane Doe", sortCode: null, bankAddress: null, bankCountry: null, routingNumber: null, intermediaryBank: null, beneficiaryAddress: null };
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P7654321", country: null, bankDetails: reordered, passportUrl: null });
+    mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1" });
+    expect(await updatePayeeProfileFromAccount(input)).toMatchObject({ ok: true, changed: [] });
+
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P7654321", country: null, bankDetails: { ...reordered, bankName: "Another Bank" }, passportUrl: null });
+    expect(await updatePayeeProfileFromAccount(input)).toMatchObject({ ok: true, changed: ["bankDetails"] });
+  });
+
   it("a changed passport number takes the copy of the OLD passport off the file", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue({ fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P1234567", country: null, bankDetails: BANK, passportUrl: PASSPORT.url });
     mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1" });
 
     const result = await updatePayeeProfileFromAccount(input);
+    if (!result.ok) throw new Error("unreachable");
     expect(result.passportCopyRemoved).toBe(true);
     expect(mockDb.payeeProfile.upsert.mock.calls[0][0].update).toMatchObject({ passportNumber: "P7654321", passportUrl: null, passportFilename: null, passportUpdatedAt: null });
     expect(mockStorage.deleteStoredFile).toHaveBeenCalledWith(PASSPORT.url, "/uploads/reimbursements/");
@@ -440,7 +451,7 @@ describe("updatePayeeProfileFromAccount", () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue({ fullName: "X", nationality: "American", passportNumber: "P7654321", country: null, bankDetails: BANK, passportUrl: PASSPORT.url });
     mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1" });
 
-    expect((await updatePayeeProfileFromAccount(input)).passportCopyRemoved).toBe(false);
+    expect(await updatePayeeProfileFromAccount(input)).toMatchObject({ ok: true, passportCopyRemoved: false });
     expect(mockDb.payeeProfile.upsert.mock.calls[0][0].update).not.toHaveProperty("passportUrl");
     expect(mockStorage.deleteStoredFile).not.toHaveBeenCalled();
   });
@@ -554,6 +565,30 @@ describe("stored encrypted (secret-fields.ts)", () => {
     expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH })).toBeNull();
   });
 
+  it("My account on a machine that cannot decrypt says so, shows no blanks, and a save changes NOTHING (review of 504a6704c)", async () => {
+    const stored = await sealedRow();
+    delete process.env.PII_ENCRYPTION_KEY;
+
+    mockDb.payeeProfile.findUnique.mockResolvedValue(stored);
+    mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
+    mockDb.speakerReimbursement.findMany.mockResolvedValue([]);
+    const view = await loadPayeeAccountView({ organizationId: "org1", userId: "u1", email: "jane@example.com", confirmed: true });
+    expect(view).toMatchObject({ available: true, confirmed: true, detailsUnavailable: true, profile: null });
+
+    // The person retypes the SAME number: before the fix this counted as changed and deleted the passport copy.
+    mockDb.payeeProfile.findUnique.mockResolvedValue({
+      fullName: "JANE MARY DOE", nationality: "American", passportNumber: stored.passportNumber, country: null, bankDetails: stored.bankDetails, passportUrl: PASSPORT.url,
+    });
+    const result = await updatePayeeProfileFromAccount({
+      organizationId: "org1", email: "jane@example.com", userId: "u1", ipAddress: null,
+      details: { fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P1234567", country: "", bankDetails: { beneficiaryName: "Jane Doe", bankName: "Chase Bank", swift: "CHASUS33", accountNumber: "12345678" } },
+    });
+    expect(result).toMatchObject({ ok: false, code: "DETAILS_UNAVAILABLE" });
+    expect(mockDb.payeeProfile.upsert).not.toHaveBeenCalled();
+    expect(mockStorage.deleteStoredFile).not.toHaveBeenCalled();
+    expect(mockDb.auditLog.create).not.toHaveBeenCalled();
+  });
+
   it("a submitted claim writes the profile encrypted", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(null);
     mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1", passportUrl: null });
@@ -588,8 +623,7 @@ describe("stored encrypted (secret-fields.ts)", () => {
       organizationId: "org1", email: "jane@example.com", userId: "u1", ipAddress: null,
       details: { fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P1234567", country: "", bankDetails: { beneficiaryName: "Jane Doe", bankName: "Chase Bank", swift: "CHASUS33", accountNumber: "12345678" } },
     });
-    expect(result.changed).toEqual([]);
-    expect(result.passportCopyRemoved).toBe(false);
+    expect(result).toMatchObject({ ok: true, changed: [], passportCopyRemoved: false });
     const update = mockDb.payeeProfile.upsert.mock.calls[0][0].update;
     expect(String(update.passportNumber)).toContain("enc:v1:");
     expect(JSON.stringify(update.bankDetails)).not.toContain("12345678");

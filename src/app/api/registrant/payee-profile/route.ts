@@ -108,6 +108,10 @@ export async function PUT(req: Request) {
         details: parsed.data,
         ipAddress: getClientIp(req),
       });
+      if (!saved.ok) {
+        apiLogger.warn({ msg: "payee-profile:save-unavailable", userId: owner, code: saved.code });
+        return NextResponse.json({ error: saved.message, code: saved.code }, { status: 503 });
+      }
       return NextResponse.json({ ok: true, changed: saved.changed, passportCopyRemoved: saved.passportCopyRemoved });
     });
   } catch (err) {

@@ -158,6 +158,13 @@ describe("reimbursementSubmitInputSchema", () => {
     expect(noPassport.error?.flatten().fieldErrors).toHaveProperty("passportNumber");
   });
 
+  it("refuses a typed passport number that looks like a stored encrypted value", () => {
+    // It would be taken for one, read as unreadable for ever and never converted.
+    const looksSealed = reimbursementSubmitInputSchema.safeParse({ ...base, ...identity, passportNumber: "enc:v1:abc.def.ghi", bankDetails });
+    expect(looksSealed.error?.flatten().fieldErrors).toHaveProperty("passportNumber");
+    expect(reimbursementSubmitInputSchema.safeParse({ ...base, ...identity, passportNumber: "ENC:whatever", bankDetails }).success).toBe(false);
+  });
+
   it("still checks a part that IS sent", () => {
     const short = reimbursementSubmitInputSchema.safeParse({ ...base, ...identity, passportNumber: "P", bankDetails });
     expect(short.error?.flatten().fieldErrors).toHaveProperty("passportNumber");

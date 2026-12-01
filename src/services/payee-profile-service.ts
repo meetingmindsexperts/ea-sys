@@ -86,6 +86,20 @@ function opened<T extends { passportNumber: string | null; bankDetails: unknown 
   };
 }
 
+/**
+ * A stored value is there but this machine cannot decrypt it (no key, as on a
+ * box restored from the settings backup, or a key rotated away too early).
+ * The person's own door must then show "not available right now" and change
+ * nothing: blank fields would be retyped and saved over details that are
+ * still there, and every retyped value would count as changed.
+ */
+function hasUnreadableSecret(
+  stored: { passportNumber: string | null; bankDetails: unknown },
+  open: { passportNumber: string | null; bankDetails: unknown },
+): boolean {
+  return (stored.passportNumber != null && open.passportNumber == null) || (stored.bankDetails != null && open.bankDetails == null);
+}
+
 /** A stored file a passport copy is made from, or made into. */
 export interface PassportFile {
   url: string;
@@ -390,7 +404,14 @@ export type PayeeAccountView =
   | { available: false }
   /** A speaker, but the account has not proven it owns its address: nothing is shown until it does. */
   | { available: true; confirmed: false }
-  | { available: true; confirmed: true; profile: OwnPayeeProfile | null; claims: AccountClaim[] };
+  | {
+      available: true;
+      confirmed: true;
+      profile: OwnPayeeProfile | null;
+      claims: AccountClaim[];
+      /** Details are on file but cannot be read on this machine right now: shown as that, never as blanks. */
+      detailsUnavailable: boolean;
+    };
 
 const BANK_FIELDS: (keyof BankDetails)[] = [
   "beneficiaryName",
@@ -460,11 +481,13 @@ export async function loadPayeeAccountView(input: {
     }),
   ]);
   if (!stored && !speaker) return { available: false };
-  // A value this machine cannot decrypt shows as empty: the person types it again.
-  const profile = stored && opened(stored);
+  const openProfile = stored && opened(stored);
+  const detailsUnavailable = Boolean(stored && openProfile && hasUnreadableSecret(stored, openProfile));
+  const profile = detailsUnavailable ? null : openProfile;
   return {
     available: true,
     confirmed: true,
+    detailsUnavailable,
     profile: profile && {
       fullName: profile.fullName ?? "",
       nationality: profile.nationality ?? "",
@@ -491,14 +514,16 @@ export async function loadPayeeAccountView(input: {
   };
 }
 
-export type UpdatePayeeProfileResult = {
-  ok: true;
-  profileId: string;
-  created: boolean;
-  changed: string[];
-  /** The passport number changed, so the copy of the old passport was taken off the file. */
-  passportCopyRemoved: boolean;
-};
+export type UpdatePayeeProfileResult =
+  | {
+      ok: true;
+      profileId: string;
+      created: boolean;
+      changed: string[];
+      /** The passport number changed, so the copy of the old passport was taken off the file. */
+      passportCopyRemoved: boolean;
+    }
+  | { ok: false; code: "DETAILS_UNAVAILABLE"; message: string };
 
 /**
  * The person saves their own details from My account. The caller has already
@@ -527,10 +552,20 @@ export async function updatePayeeProfileFromAccount(input: {
   });
   // Compared as plain values: the stored forms differ on every write.
   const before = storedBefore && opened(storedBefore);
+  if (storedBefore && before && hasUnreadableSecret(storedBefore, before)) {
+    apiLogger.error({ msg: "payee-profile:save-refused-unreadable", userId: input.userId });
+    return { ok: false, code: "DETAILS_UNAVAILABLE", message: "Your saved details are not available right now. Nothing was changed." };
+  }
   // The NAMES of what changed, for the log and the audit row. Never a value.
-  const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
-    (field) => JSON.stringify(before?.[field] ?? null) !== JSON.stringify(next[field]),
-  );
+  // Bank details field by field: the database hands a stored object back with
+  // its keys in its own order, so comparing the two as text said "changed" on
+  // every save (review of 504a6704c).
+  const bankBefore = bankDetailsAsText(before?.bankDetails);
+  const bankChanged = !before?.bankDetails || BANK_FIELDS.some((key) => bankBefore[key] !== (next.bankDetails[key] ?? ""));
+  const changed = [
+    ...(["fullName", "nationality", "passportNumber", "country"] as const).filter((field) => (before?.[field] ?? null) !== next[field]),
+    ...(bankChanged ? ["bankDetails"] : []),
+  ];
   // A different passport number is a different passport: the copy on file is
   // of the old one, and the next claim must not attach it.
   const staleCopy = before?.passportUrl && changed.includes("passportNumber") ? before.passportUrl : null;

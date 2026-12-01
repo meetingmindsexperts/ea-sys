@@ -59,9 +59,23 @@ function decryptionKeys(): Buffer[] {
     .map(keyFrom);
 }
 
-/** New values are written encrypted: the switch is on AND there is a key to do it with. */
+let warnedSwitchWithoutKey = false;
+
+/**
+ * New values are written encrypted: the switch is on AND there is a key to do
+ * it with. The switch on WITHOUT a key is a broken setup, not a choice (a box
+ * restored from the settings backup starts exactly so: the backup carries the
+ * switch and, on purpose, not the key). Values are then written plain, and
+ * that is said once, loudly, instead of happening unnoticed.
+ */
 export function sealingEnabled(): boolean {
-  return process.env.PII_ENCRYPTION_WRITE === "true" && primaryKey() !== null;
+  if (process.env.PII_ENCRYPTION_WRITE !== "true") return false;
+  if (primaryKey() !== null) return true;
+  if (!warnedSwitchWithoutKey) {
+    warnedSwitchWithoutKey = true;
+    apiLogger.error({ msg: "secret-fields:switch-on-without-key" });
+  }
+  return false;
 }
 
 /** Whether a stored value is in the encrypted form. */
@@ -70,20 +84,25 @@ export function isSealed(stored: unknown): stored is string {
 }
 
 function encrypt(plain: string, key: Buffer): string {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
+  const iv = crypto.randomBytes(IV_BYTES);
+  const cipher = crypto.createCipheriv(ALGORITHM, key, iv, { authTagLength: TAG_BYTES });
   const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   const parts = [iv, cipher.getAuthTag(), data].map((b) => b.toString("base64url"));
   return PREFIX + parts.join(".");
 }
 
-function decrypt(sealed: string): Opened<string> {
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
+function decrypt(sealed: string, keys: Buffer[] = decryptionKeys()): Opened<string> {
   const parts = sealed.slice(PREFIX.length).split(".");
   if (parts.length !== 3) return { ok: false };
   const [iv, tag, data] = parts.map((p) => Buffer.from(p, "base64url"));
-  for (const key of decryptionKeys()) {
+  // A shortened tag would still verify (Node accepts 4 bytes): only the full one counts.
+  if (iv.length !== IV_BYTES || tag.length !== TAG_BYTES) return { ok: false };
+  for (const key of keys) {
     try {
-      const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+      const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_BYTES });
       decipher.setAuthTag(tag);
       return { ok: true, value: Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8") };
     } catch {
@@ -110,6 +129,16 @@ export function sealText(plain: string): string {
 export function sealJson(value: Prisma.InputJsonValue): Prisma.InputJsonValue {
   const key = sealingEnabled() ? primaryKey() : null;
   return key ? encrypt(JSON.stringify(value), key) : value;
+}
+
+/**
+ * Whether an encrypted value opens with the CURRENT key alone. False for one
+ * still under the previous key: it reads today, and stops reading the day the
+ * previous key is removed. For the conversion script's key rotation.
+ */
+export function sealedWithCurrentKey(sealed: string): boolean {
+  const key = primaryKey();
+  return key !== null && decrypt(sealed, [key]).ok;
 }
 
 /** Encrypt whatever the switch says: for the one-off conversion of existing rows. Throws without a key. */
