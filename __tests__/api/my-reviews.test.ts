@@ -6,9 +6,9 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockDb, mockAuth, mockOrg, mockPayeeView } = vi.hoisted(() => ({
+const { mockDb, mockAuth, mockOrg, mockHasPayee } = vi.hoisted(() => ({
   mockOrg: vi.fn(),
-  mockPayeeView: vi.fn(),
+  mockHasPayee: vi.fn(),
   mockDb: {
     event: { findFirst: vi.fn() },
     abstract: { findFirst: vi.fn(), findMany: vi.fn() },
@@ -29,7 +29,7 @@ vi.mock("@/lib/logger", () => ({ apiLogger: { info: vi.fn(), warn: vi.fn(), erro
 vi.mock("@/lib/tenant-context", () => ({ runWithTenant: (_o: string, fn: () => unknown) => fn() }));
 // My reimbursements' part of the summary: the page's own rule, stubbed here.
 vi.mock("@/lib/tenant/resolver", async (original) => ({ ...(await original<typeof import("@/lib/tenant/resolver")>()), resolveRequestOrgId: mockOrg }));
-vi.mock("@/services/payee-profile-service", () => ({ loadPayeeAccountView: mockPayeeView }));
+vi.mock("@/services/payee-profile-service", () => ({ hasPayeeRecord: mockHasPayee }));
 
 import { excludeOwnAbstracts } from "@/lib/abstract-reviewer-access";
 import { GET as feed } from "@/app/api/my-reviews/route";
@@ -64,7 +64,7 @@ beforeEach(() => {
   mockDb.reviewCriterion.findMany.mockResolvedValue([]);
   mockDb.user.findUnique.mockResolvedValue({ role: "SUBMITTER", email: "Me@Example.com", emailConfirmedAt: new Date(), tokenVersion: 0 });
   mockOrg.mockResolvedValue("org1");
-  mockPayeeView.mockResolvedValue({ available: false });
+  mockHasPayee.mockResolvedValue(false);
 });
 
 describe("GET /api/my-reviews?summary=1", () => {
@@ -83,25 +83,25 @@ describe("GET /api/my-reviews?summary=1", () => {
 
   it("says whether My reimbursements has anything, by the page's own rule and the account's PROVEN address", async () => {
     mockDb.abstract.findFirst.mockResolvedValue(null);
-    mockPayeeView.mockResolvedValue({ available: true, confirmed: true, profile: null, claims: [], detailsUnavailable: false });
+    mockHasPayee.mockResolvedValue(true);
     await expect((await feed(req("?summary=1"))).json()).resolves.toMatchObject({ hasReimbursements: true });
     // The address and the proof come from the database, in the host's organisation.
-    expect(mockPayeeView).toHaveBeenCalledWith({ organizationId: "org1", userId: "u1", email: "me@example.com", confirmed: true });
+    expect(mockHasPayee).toHaveBeenCalledWith({ organizationId: "org1", userId: "u1", email: "me@example.com", confirmed: true });
 
     mockDb.user.findUnique.mockResolvedValue({ role: "SUBMITTER", email: "me@example.com", emailConfirmedAt: null, tokenVersion: 0 });
     await feed(req("?summary=1"));
-    expect(mockPayeeView).toHaveBeenLastCalledWith(expect.objectContaining({ confirmed: false }));
+    expect(mockHasPayee).toHaveBeenLastCalledWith(expect.objectContaining({ confirmed: false }));
   });
 
   it("the reimbursement part never takes the other links down: an error, or a host with no organisation, is just false", async () => {
     mockDb.abstract.findFirst.mockResolvedValue({ id: "mine" });
-    mockPayeeView.mockRejectedValue(new Error("boom"));
+    mockHasPayee.mockRejectedValue(new Error("boom"));
     await expect((await feed(req("?summary=1"))).json()).resolves.toEqual({ hasReviewWork: false, hasAbstracts: true, hasReimbursements: false });
 
     mockOrg.mockResolvedValue(null);
-    mockPayeeView.mockClear();
+    mockHasPayee.mockClear();
     await expect((await feed(req("?summary=1"))).json()).resolves.toMatchObject({ hasReimbursements: false });
-    expect(mockPayeeView).not.toHaveBeenCalled();
+    expect(mockHasPayee).not.toHaveBeenCalled();
   });
 
   it("is false with neither, and refuses nobody signed in", async () => {

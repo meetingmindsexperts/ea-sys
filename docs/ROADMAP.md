@@ -63,6 +63,7 @@ Review of `ba1a91f6c` (0 BLOCKER, 1 HIGH, 3 MED, 5 LOW). Fixed in the follow-up:
 - **L5.** "Use the passport details on file" together with a passport uploaded on the same claim leaves the profile with the old number beside the new copy. Usually a clearer scan of the same passport; a test pins the behaviour.
 - **Older, not from this change:** the public `GET` of a claim sends no `Cache-Control: no-store`.
 - **A viewer for the passport copy in My account** (owner asked, Dec 1, 2026): BUILT the same day, after M2 was decided.
+- **My reimbursements, what the review of `99598563e` left** (0 BLOCKER, 1 HIGH, 1 MED, 3 LOW; all fixed): no test renders the account menu's link or the page's three states (loading, error, nothing here); they were checked in the browser.
 - **Encryption, what the review of `504a6704c` left** (0 BLOCKER, 0 HIGH, 3 MED, 5 LOW; the three MEDs and four LOWs fixed): the console list, CSV and claim detail have no test that runs them on an encrypted row (a test pins that each opens the row, by reading the source; they were run on encrypted rows by hand on the local copy), and the conversion script's "skip a row that changed meanwhile" guard is not tested against a database.
 - **Supplier bank details in Budgets are still plain text** (`Supplier.bankDetails`). The owner left them out of the reimbursement encryption (Dec 1, 2026: company accounts, a different module). The same module would take them (docs/SPEAKER_REIMBURSEMENT.md §10).
 

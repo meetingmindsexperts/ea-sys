@@ -434,40 +434,72 @@ function bankDetailsAsText(value: unknown): Record<keyof BankDetails, string> {
   ) as Record<keyof BankDetails, string>;
 }
 
-/**
- * What My account shows of a person's payment details.
- *
- * `confirmed` is the account's proof that it owns its address
- * (registrant-access.ts): the profile and the claims are keyed by ADDRESS, and
- * an account anyone can make on someone else's address must never read that
- * person's bank details. Unconfirmed, the answer says at most that the account
- * itself is linked to a speaker record here.
- */
-export async function loadPayeeAccountView(input: {
+/** The account My reimbursements is asked about. */
+export interface PayeeAccount {
   organizationId: string;
   userId: string;
   email: string;
+  /** The account has PROVEN it owns `email` (registrant-access.ts). */
   confirmed: boolean;
-}): Promise<PayeeAccountView> {
-  const email = payeeEmailKey(input.email);
-  if (!input.confirmed) {
-    const linked = await db.speaker.findFirst({
-      where: { organizationId: input.organizationId, userId: input.userId },
+}
+
+/** The speaker records that are this person's: linked to the account, and, once the address is proven, on it. */
+function ownSpeakerWhere(account: PayeeAccount): Prisma.SpeakerWhereInput {
+  if (!account.confirmed) return { userId: account.userId };
+  return { OR: [{ userId: account.userId }, { email: equalsIgnoringCase(payeeEmailKey(account.email)) }] };
+}
+
+/**
+ * THE rule for whether My reimbursements applies to a person: they have a
+ * reimbursement CLAIM, or payment details on file. Being a speaker is not
+ * enough (review of 99598563e): every abstract author is a speaker record,
+ * and most are never paid anything.
+ *
+ * Asked by the sidebar and the account menu for the link, and by the page for
+ * whether it has anything to show, so the link and the page cannot disagree.
+ * Two small reads, and it never opens an encrypted value: it runs for every
+ * signed-in person.
+ *
+ * An account that has not proven its address is answered from its own link to
+ * a speaker record only: never from what is kept under the address.
+ */
+export async function hasPayeeRecord(account: PayeeAccount): Promise<boolean> {
+  const claim = db.speakerReimbursement.findFirst({
+    where: { organizationId: account.organizationId, speaker: ownSpeakerWhere(account) },
+    select: { id: true },
+  });
+  if (!account.confirmed) return (await claim) !== null;
+  const [hasClaim, profile] = await Promise.all([
+    claim,
+    db.payeeProfile.findUnique({
+      where: { organizationId_email: { organizationId: account.organizationId, email: payeeEmailKey(account.email) } },
       select: { id: true },
-    });
-    return linked ? { available: true, confirmed: false } : { available: false };
-  }
-  const [stored, speaker, claims] = await Promise.all([
+    }),
+  ]);
+  return hasClaim !== null || profile !== null;
+}
+
+/**
+ * What My reimbursements shows a person.
+ *
+ * `confirmed` is the account's proof that it owns its address
+ * (registrant-access.ts): the profile is keyed by ADDRESS, and an account
+ * anyone can make on someone else's address must never read that person's
+ * bank details. Unconfirmed, the answer says at most that the account's own
+ * speaker record has a claim.
+ */
+export async function loadPayeeAccountView(input: PayeeAccount): Promise<PayeeAccountView> {
+  const email = payeeEmailKey(input.email);
+  if (!(await hasPayeeRecord(input))) return { available: false };
+  if (!input.confirmed) return { available: true, confirmed: false };
+  const [stored, claims] = await Promise.all([
     db.payeeProfile.findUnique({
       where: { organizationId_email: { organizationId: input.organizationId, email } },
       select: PROFILE_SELECT,
     }),
-    db.speaker.findFirst({
-      where: { organizationId: input.organizationId, OR: [{ userId: input.userId }, { email: equalsIgnoringCase(email) }] },
-      select: { id: true },
-    }),
     db.speakerReimbursement.findMany({
-      where: { organizationId: input.organizationId, speaker: { email: equalsIgnoringCase(email) } },
+      // The same speaker records the rule above counts.
+      where: { organizationId: input.organizationId, speaker: ownSpeakerWhere(input) },
       orderBy: { createdAt: "desc" },
       take: 50,
       select: {
@@ -480,7 +512,6 @@ export async function loadPayeeAccountView(input: {
       },
     }),
   ]);
-  if (!stored && !speaker) return { available: false };
   const openProfile = stored && opened(stored);
   const detailsUnavailable = Boolean(stored && openProfile && hasUnreadableSecret(stored, openProfile));
   const profile = detailsUnavailable ? null : openProfile;

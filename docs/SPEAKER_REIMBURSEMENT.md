@@ -396,9 +396,9 @@ a section at the foot of My details, where nobody would look for it). The
 sidebar lists it for a REGISTRANT, SUBMITTER or REVIEWER, and the account menu
 for everyone (staff have no portal pages in their sidebar), but only for a
 person it applies to: the portal summary (`GET /api/my-reviews?summary=1`)
-answers `hasReimbursements` by asking the page's own rule
-(`loadPayeeAccountView(...).available`), so the link and the page cannot
-disagree. Opened by anyone else, the page says there is nothing here.
+answers `hasReimbursements` by asking the page's own rule (`hasPayeeRecord`),
+so the link and the page cannot disagree. Opened by anyone else, the page says
+there is nothing here.
 (`src/components/registrant/my-reimbursements.tsx`,
 `GET/PUT /api/registrant/payee-profile`, `GET/POST .../passport`): the person's own
 details in full, editable, a passport copy to replace, and their claims with
@@ -408,10 +408,14 @@ keeps what was signed. Rules:
 - The door is the account's PROOF that it owns its address (`scope.confirmed`,
   `registrant-access.ts`), never the address alone: the profile is keyed by
   address, and an account anyone can make on someone else's address reads and
-  writes nothing. Unconfirmed, the section appears only for an account linked
-  to a speaker record, and says to confirm the address.
-- Shown only to a speaker (a profile, or a speaker record on the address);
-  everyone else gets `available: false` and the page shows nothing.
+  writes nothing. Unconfirmed, the page appears only for an account whose OWN
+  linked speaker record has a claim, and says to confirm the address.
+- **Who it applies to is one rule, `hasPayeeRecord`: a reimbursement CLAIM, or
+  payment details on file.** Being a speaker is not enough (review of
+  99598563e): every abstract author is a speaker record, and the first version
+  would have shown them all the link and an empty bank form. Claims count on
+  the speaker records linked to the account and, once the address is proven,
+  on it. Everyone else gets `available: false`.
 - The passport copy is shown back only to its owner: a **View** link beside
   Replace opens it in a new tab (`GET .../passport`, inline, never cached,
   60 an hour per user; owner, Dec 1, 2026). The emailed claim link never gets

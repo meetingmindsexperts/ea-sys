@@ -9,7 +9,7 @@ const { mockDb, mockStorage, mockLogger } = vi.hoisted(() => ({
     payeeProfile: { findUnique: vi.fn(), upsert: vi.fn() },
     speakerReimbursementDocument: { create: vi.fn(), delete: vi.fn() },
     speaker: { findFirst: vi.fn() },
-    speakerReimbursement: { findMany: vi.fn() },
+    speakerReimbursement: { findMany: vi.fn(), findFirst: vi.fn() },
     auditLog: { create: vi.fn() },
   },
   mockStorage: { readStoredFile: vi.fn(), uploadFile: vi.fn(), deleteStoredFile: vi.fn() },
@@ -23,6 +23,7 @@ vi.mock("@/lib/storage", () => mockStorage);
 import {
   attachSavedPassportToClaim,
   discardAttachedPassport,
+  hasPayeeRecord,
   loadPayeeAccountView,
   loadSavedDetailsForClaim,
   payeeEmailKey,
@@ -330,7 +331,56 @@ describe("savePayeeProfileFromClaim", () => {
   });
 });
 
-describe("loadPayeeAccountView (My account)", () => {
+describe("hasPayeeRecord: who My reimbursements applies to (review of 99598563e)", () => {
+  const account = { organizationId: "org1", userId: "u1", email: " Jane@Example.com ", confirmed: true };
+
+  it("a claim, or details on file, and nothing else: being a speaker is not enough", async () => {
+    // Every abstract author is a speaker record. With no claim and no profile, the page is not theirs.
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
+    mockDb.payeeProfile.findUnique.mockResolvedValue(null);
+    expect(await hasPayeeRecord(account)).toBe(false);
+    expect(mockDb.speaker.findFirst).not.toHaveBeenCalled();
+
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue({ id: "reimb1" });
+    expect(await hasPayeeRecord(account)).toBe(true);
+
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ id: "pp1" });
+    expect(await hasPayeeRecord(account)).toBe(true);
+  });
+
+  it("a confirmed account counts claims on speaker records linked to it or on its proven address, in this organisation", async () => {
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
+    mockDb.payeeProfile.findUnique.mockResolvedValue(null);
+    await hasPayeeRecord(account);
+    expect(mockDb.speakerReimbursement.findFirst.mock.calls[0][0].where).toEqual({
+      organizationId: "org1",
+      speaker: { OR: [{ userId: "u1" }, { email: { equals: "jane@example.com", mode: "insensitive" } }] },
+    });
+    expect(mockDb.payeeProfile.findUnique.mock.calls[0][0].where).toEqual({ organizationId_email: { organizationId: "org1", email: "jane@example.com" } });
+  });
+
+  it("an account that has NOT proven its address is answered from its own linked speaker record only, never from the address", async () => {
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue({ id: "reimb1" });
+    expect(await hasPayeeRecord({ ...account, confirmed: false })).toBe(true);
+    expect(mockDb.speakerReimbursement.findFirst.mock.calls[0][0].where).toEqual({ organizationId: "org1", speaker: { userId: "u1" } });
+    // What is kept under the address is not even looked at.
+    expect(mockDb.payeeProfile.findUnique).not.toHaveBeenCalled();
+
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
+    expect(await hasPayeeRecord({ ...account, confirmed: false })).toBe(false);
+  });
+
+  it("reads ids only: it runs for every signed-in person and never opens an encrypted value", async () => {
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
+    mockDb.payeeProfile.findUnique.mockResolvedValue(null);
+    await hasPayeeRecord(account);
+    expect(mockDb.speakerReimbursement.findFirst.mock.calls[0][0].select).toEqual({ id: true });
+    expect(mockDb.payeeProfile.findUnique.mock.calls[0][0].select).toEqual({ id: true });
+  });
+});
+
+describe("loadPayeeAccountView (My reimbursements)", () => {
   const account = { organizationId: "org1", userId: "u1", email: " Jane@Example.com ", confirmed: true };
   const claim = (over: Record<string, unknown> = {}) => ({
     id: "reimb1",
@@ -343,27 +393,26 @@ describe("loadPayeeAccountView (My account)", () => {
   });
 
   it("an account that has NOT proven its address is told nothing kept under that address", async () => {
-    mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue({ id: "reimb1" });
     expect(await loadPayeeAccountView({ ...account, confirmed: false })).toEqual({ available: true, confirmed: false });
-    // Only the account's own link to a speaker record is looked at: never the address.
-    expect(mockDb.speaker.findFirst.mock.calls[0][0].where).toEqual({ organizationId: "org1", userId: "u1" });
     expect(mockDb.payeeProfile.findUnique).not.toHaveBeenCalled();
     expect(mockDb.speakerReimbursement.findMany).not.toHaveBeenCalled();
 
-    mockDb.speaker.findFirst.mockResolvedValue(null);
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
     expect(await loadPayeeAccountView({ ...account, confirmed: false })).toEqual({ available: false });
   });
 
-  it("is not available to someone who is not a speaker and has nothing on file", async () => {
+  it("is not available to a speaker with no claim and nothing on file: the same answer the link is given", async () => {
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
     mockDb.payeeProfile.findUnique.mockResolvedValue(null);
-    mockDb.speaker.findFirst.mockResolvedValue(null);
-    mockDb.speakerReimbursement.findMany.mockResolvedValue([]);
+    mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
     expect(await loadPayeeAccountView(account)).toEqual({ available: false });
+    expect(mockDb.speakerReimbursement.findMany).not.toHaveBeenCalled();
   });
 
   it("gives a confirmed account its own details in full and its claims with the link to each form", async () => {
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue({ id: "reimb1" });
     mockDb.payeeProfile.findUnique.mockResolvedValue(row());
-    mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
     mockDb.speakerReimbursement.findMany.mockResolvedValue([claim(), claim({ id: "reimb0", token: "tok000", status: "SUBMITTED", submittedAt: new Date("2026-06-01T00:00:00.000Z"), speaker: { honorariumAmount: null, honorariumCurrency: null } })]);
 
     const view = await loadPayeeAccountView(account);
@@ -382,19 +431,15 @@ describe("loadPayeeAccountView (My account)", () => {
       expect.objectContaining({ id: "reimb0", status: "SUBMITTED", honorarium: null, submittedAt: "2026-06-01T00:00:00.000Z" }),
     ]);
 
-    // Looked up by the lower-cased address, in this organisation only, with the exact-match helper.
-    expect(mockDb.payeeProfile.findUnique.mock.calls[0][0].where).toEqual({ organizationId_email: { organizationId: "org1", email: "jane@example.com" } });
-    expect(mockDb.speakerReimbursement.findMany.mock.calls[0][0].where).toEqual({
-      organizationId: "org1",
-      speaker: { email: { equals: "jane@example.com", mode: "insensitive" } },
-    });
+    // The claims listed are on the same speaker records the rule counted.
+    expect(mockDb.speakerReimbursement.findMany.mock.calls[0][0].where).toEqual(mockDb.speakerReimbursement.findFirst.mock.calls[0][0].where);
   });
 
-  it("is available to a speaker with nothing on file yet: an empty profile to fill in", async () => {
+  it("is available to someone invited to claim who has nothing on file yet: their claim, and an empty form", async () => {
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue({ id: "reimb1" });
     mockDb.payeeProfile.findUnique.mockResolvedValue(null);
-    mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
-    mockDb.speakerReimbursement.findMany.mockResolvedValue([]);
-    expect(await loadPayeeAccountView(account)).toEqual({ available: true, confirmed: true, detailsUnavailable: false, profile: null, claims: [] });
+    mockDb.speakerReimbursement.findMany.mockResolvedValue([claim()]);
+    expect(await loadPayeeAccountView(account)).toMatchObject({ available: true, confirmed: true, detailsUnavailable: false, profile: null, claims: [expect.objectContaining({ id: "reimb1" })] });
   });
 });
 
@@ -570,7 +615,7 @@ describe("stored encrypted (secret-fields.ts)", () => {
     delete process.env.PII_ENCRYPTION_KEY;
 
     mockDb.payeeProfile.findUnique.mockResolvedValue(stored);
-    mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
     mockDb.speakerReimbursement.findMany.mockResolvedValue([]);
     const view = await loadPayeeAccountView({ organizationId: "org1", userId: "u1", email: "jane@example.com", confirmed: true });
     expect(view).toMatchObject({ available: true, confirmed: true, detailsUnavailable: true, profile: null });
@@ -606,7 +651,7 @@ describe("stored encrypted (secret-fields.ts)", () => {
 
   it("My account shows the owner the decrypted details, and a save compares against them", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(await sealedRow());
-    mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
+    mockDb.speakerReimbursement.findFirst.mockResolvedValue(null);
     mockDb.speakerReimbursement.findMany.mockResolvedValue([]);
     const view = await loadPayeeAccountView({ organizationId: "org1", userId: "u1", email: "jane@example.com", confirmed: true });
     if (!view.available || !view.confirmed) throw new Error("unreachable");

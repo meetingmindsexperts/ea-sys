@@ -134,12 +134,12 @@ export function MyReimbursements() {
   }
 
   return (
-    <section className="space-y-3" aria-labelledby="payment-details-title">
+    <div className="space-y-3">
       {view.confirmed ? (
         <>
           <ClaimsList claims={view.claims} />
           <div className="pt-3">
-            <h2 id="payment-details-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
               <Banknote className="h-5 w-5 text-primary" aria-hidden /> Payment details
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -160,12 +160,12 @@ export function MyReimbursements() {
       ) : (
         <Card className="gap-0 py-0">
           <CardContent className="space-y-3 p-4 text-sm sm:p-6">
-            <p id="payment-details-title">Confirm your email address to see your claims and your payment details.</p>
+            <p>Confirm your email address to see your claims and your payment details.</p>
             <ConfirmEmailNotice />
           </CardContent>
         </Card>
       )}
-    </section>
+    </div>
   );
 }
 

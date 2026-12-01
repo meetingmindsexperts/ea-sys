@@ -12,7 +12,7 @@ import { loadPayeeAccountView, readOwnPassportCopy, replacePayeePassportFromAcco
 
 /**
  * /api/registrant/payee-profile/passport: the passport copy a speaker keeps on
- * their payee profile, on My details (Dec 1, 2026).
+ * their payee profile, on My reimbursements (Dec 1, 2026).
  *
  *   POST multipart { file }: replace it. PDF, JPG or PNG, checked by its first
  *     bytes, up to 10 MB: the claim form's own rule (document-files.ts).

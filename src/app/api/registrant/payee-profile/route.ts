@@ -10,7 +10,7 @@ import { loadPayeeAccountView, updatePayeeProfileFromAccount } from "@/services/
 
 /**
  * GET/PUT /api/registrant/payee-profile: a speaker's own payment details on
- * My details (Dec 1, 2026; docs/SPEAKER_REIMBURSEMENT.md §9).
+ * My reimbursements (Dec 1, 2026; docs/SPEAKER_REIMBURSEMENT.md §9).
  *
  * The details kept from a reimbursement claim (passport, bank transfer), for
  * the person to see and correct before their next claim, and the list of

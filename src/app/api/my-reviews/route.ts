@@ -7,7 +7,7 @@ import { inOwnLane } from "@/lib/tenant/event-tenant";
 import { REVIEWABLE_ABSTRACT_STATUSES, excludeOwnAbstracts, mustConfirmEmailToReview, type ReviewerIdentity } from "@/lib/abstract-reviewer-access";
 import { loadRegistrantScope } from "@/lib/registrant-access";
 import { resolveRequestOrgId } from "@/lib/tenant/resolver";
-import { loadPayeeAccountView } from "@/services/payee-profile-service";
+import { hasPayeeRecord } from "@/services/payee-profile-service";
 
 /**
  * Reviewer portal feed.
@@ -51,10 +51,17 @@ async function hasReviewWork(user: ReviewerIdentity): Promise<boolean> {
 }
 
 /**
- * Whether My reimbursements has anything for this person, for the sidebar and
- * the account menu (Dec 1, 2026). The page's own rule, asked of the same
- * function the page's API asks, so the link and the page cannot disagree.
- * Never fails the summary: the other links must not go because of this one.
+ * Whether My reimbursements applies to this person, for the sidebar and the
+ * account menu (Dec 1, 2026): they have a claim or payment details on file.
+ * The page's own rule (`hasPayeeRecord`), so the link and the page cannot
+ * disagree. Never fails the summary: the other links must not go because of
+ * this one.
+ *
+ * The organisation is the HOST's, as on the page. This runs inside
+ * `inOwnLane`, which for a team member is their own organisation: on a
+ * platform where those differ the answer is "no" (the lane hides the rows),
+ * while the page would answer for the host. One organisation today, so they
+ * cannot differ; fails closed if they ever do.
  */
 async function hasReimbursements(req: Request, userId: string, sessionTokenVersion: number | undefined): Promise<boolean> {
   try {
@@ -62,8 +69,7 @@ async function hasReimbursements(req: Request, userId: string, sessionTokenVersi
     if (!organizationId) return false;
     const scope = await loadRegistrantScope(userId, { sessionTokenVersion });
     if (!scope) return false;
-    const view = await loadPayeeAccountView({ organizationId, userId, email: scope.email, confirmed: scope.confirmed });
-    return view.available;
+    return await hasPayeeRecord({ organizationId, userId, email: scope.email, confirmed: scope.confirmed });
   } catch (err) {
     apiLogger.error({ err, msg: "my-reviews:reimbursement-summary-failed", userId });
     return false;
