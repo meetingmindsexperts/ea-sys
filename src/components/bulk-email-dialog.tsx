@@ -1812,9 +1812,12 @@ export function BulkEmailDialog({
                   onChange={(e) => setScheduledFor(e.target.value)}
                   aria-label="Scheduled send time"
                 />
+                {/* Not for a fixed list: it is sent to exactly the rows listed now. */}
+                {resolvesToMatching && (
                 <p className="text-xs text-muted-foreground">
                   Recipients are re-evaluated at send time so this list will reflect the latest data.
                 </p>
+                )}
 
                 {/* Recipient resolution. Only meaningful when the organizer
                     started from a row selection — they choose between the fixed

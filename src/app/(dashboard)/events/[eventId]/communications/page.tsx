@@ -120,6 +120,7 @@ interface SpeakerItem {
   id: string;
   status: string;
   email?: string;
+  additionalEmail?: string | null;
   agreementAcceptedAt: string | null;
   _count?: { sessions: number };
   /** customRoleKey: a role the organisation added (src/lib/session-roles.ts). */
@@ -732,7 +733,10 @@ export default function CommunicationsPage() {
   /** The rows a pasted list is matched against: the card the box was opened from. */
   const pasteRows = () =>
     pasteAudience === "speakers"
-      ? speakers.map((s) => ({ id: s.id, serialId: null, attendee: { email: s.email } }))
+      ? // Either of a speaker's two addresses finds them (a send copies the second).
+        speakers.flatMap((s) =>
+          [s.email, s.additionalEmail].map((email) => ({ id: s.id, serialId: null, attendee: { email } })),
+        )
       : registrations;
 
   const handleMatchPastedIds = () =>
@@ -742,6 +746,13 @@ export default function CommunicationsPage() {
   // those registrations or speakers (the card the paste box was opened from).
   function applyPastedSelection() {
     const result = matchResult ?? resolvePastedIds(pasteIds, pasteRows());
+    // Email pressed before Match: a line that matched nobody is shown first,
+    // never dropped unseen, and a paste that matched nothing says so (review
+    // of 2a1a10dcb). The next press sends to what did match.
+    if (!matchResult && (result.unmatched.length > 0 || result.matched.length === 0)) {
+      setMatchResult(result);
+      return;
+    }
     if (result.matched.length === 0) return;
     setActiveAudience(pasteAudience);
     setActiveSelectionMode("selected");

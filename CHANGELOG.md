@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Communications: Select by IDs on the Speakers card (December 1, 2026)
+
+Owner: "select by IDS for speaker communication bulk email". The Registrations card could take a pasted column and email exactly those people; the Speakers card could not. It now has the same box: paste speakers' emails or full IDs (a speaker has no number), Match shows how many were found and lists the ones that were not, and Email opens the send dialog on exactly those speakers. Either of a speaker's two addresses finds them. A pasted list of speakers is a list no filter can express, so a scheduled send keeps exactly it (`fixedListOnly`) and is never widened to "everyone matching the filters".
+
+On both cards, pressing Email before Match no longer drops a line that matched nobody without saying so: the result is shown first and the next press sends to what did match; a paste that matched nothing says so, where the button used to do nothing. The preview already fills `{{profileFormAsks}}` with the event's own list (5ed400891): checked, unchanged.
+
+The send dialog's fixed-list sentence read "New speakerswon't be added": the build drops the space before a word holding an HTML entity when it follows an expression. Reworded without one, and "Recipients are re-evaluated at send time" is no longer shown above a fixed list, which it contradicted.
+
+Review of 2a1a10dcb (0 BLOCKER, 0 HIGH, 1 MED, 9 LOW; the pasted list reaches the send and the scheduled send as a fixed list, and the server resolves the ids inside the event). Fixed: the MED above (Email before Match), the additional email, the contradicting sentence, and two test pins (one opener for the paste box, called once from each card; the fixed-list rule and the audience a pasted list goes to). Left, in `docs/ROADMAP.md`.
+
 ### Email templates: a custom template can be renamed, and its slug follows the name (December 1, 2026)
 
 Owner: "give an option to edit the name of the custom email template and auto generate slug based on name"; asked how a rename should treat the slug: "Slug follows the name, safely". Until now a custom template kept the name and slug it was created with; a copy made with Duplicate stayed "<name> (copy)" with a slug to match.

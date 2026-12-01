@@ -67,9 +67,17 @@ describe("Communications page: each card waits for its own list", () => {
     // openEmailDialog, openTileDialog, openTemplateDialog, applyPastedSelection.
     // A fifth door needs its own line in the list under this test.
     expect(SOURCE.match(/setEmailDialogOpen\(true\)/g)).toHaveLength(4);
-    // The pasted-ids door is a dialog outside the cards; its only opener is
-    // inside the registrations wait (pinned below).
+    // The pasted-ids door is a dialog outside the cards. It is opened by one
+    // helper, called once from the registrations wait and once from the
+    // speakers wait (both pinned below), and from nowhere else.
+    expect(SOURCE.match(/setSelectByIdsOpen\(true\)/g)).toHaveLength(1);
+    expect(SOURCE.match(/openSelectByIds\(/g)).toHaveLength(3); // the definition and the two cards
     expect(SOURCE.match(/openTemplateDialog\(/g)).toHaveLength(2); // the definition and renderSavedTemplates
+  });
+
+  it("a pasted list goes to the card it was pasted on, and a pasted list of speakers stays a fixed list when scheduled", () => {
+    expect(SOURCE).toContain("setActiveAudience(pasteAudience);");
+    expect(SOURCE).toContain('fixedListOnly={activeAudience === "speakers" && activeSelectionMode === "selected"}');
   });
 
   it("each audience card is named, so a browser test can find it whatever order the lists arrive in", () => {

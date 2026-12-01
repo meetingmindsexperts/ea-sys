@@ -59,6 +59,16 @@ From the review of `{{profileFormAsks}}` (7e65e2ddb, Dec 1, 2026):
 10. **LOW: the email's list names "presentation" where the server has presentation uploads switched off.** The form drops that item when `presentationsAvailable()` is false (`speaker-form/[token]/route.ts`); the list (`buildSpeakerEmailContext`, and the speaker page's own send before it) does not, so the email asks for an item the form does not show. Production has uploads on. Fix: one helper (asked items less an unavailable presentation) for the form route, the dedicated send and the context.
 11. **LOW: a block token typed into a subject line, or placed in a saved template's TEXT part, goes out as markup**: `{{profileFormAsks}}` as `<ul ...>`, as `{{presentationDetails}}` does. A copy of a built-in template is fine (its text part uses the `...Text` form). Fix: both senders pass `renderAndWrap` the text form for the subject and the text part, as the bulk pipeline does for `{{recordingBlock}}`.
 
+## Select by IDs on the Speakers card: what the Dec 1 review left (recorded Dec 1, 2026): not started
+
+From the review of 2a1a10dcb. All LOW; items 2 to 5 are older than the commit.
+
+1. **A pasted list of speakers opens on "Speaker Invitation"**, the Speakers card's usual default, and the box matches every speaker record (abstract authors, declined and cancelled included). The type is the first thing in the dialog. Owner's call whether a pasted list should open on a custom email instead.
+2. **A pasted list of REGISTRATIONS still defaults a scheduled send to "everyone matching the filters"**, and the paste cleared every filter, so that is the whole event. The dialog says so ("Your row selection is ignored") and the header changes to "all N registrations". It is the house rule for ticked rows; a pasted list is not one a filter can express. Fix: one line, `fixedListOnly` for a pasted list on either card. Owner's call.
+3. **The build drops a space in four more sentences**: a text run that follows `{expression}` and holds an HTML entity loses its leading space. `tickets/page.tsx` (two places, "3 seatsalready sold"), `catalogue-settings-card.tsx` ("events arein the catalogue"), `csv-import-dialog.tsx` ("Update existing registrationswith"). Fix: reword without the entity or write `{" "}`, and a test that refuses the pattern.
+4. **`recipientIds` has no count cap of its own** on the bulk email routes (the middleware's 1 MB body limit bounds it). Needs a direct API call; the page cannot match more ids than there are rows.
+5. **The paste box splits on spaces**, so a column copied from a mail client (`Jane Doe <jane@x.com>`) reads as three lines, none found. They are listed as not found, so nothing is sent wrongly.
+
 ## Renaming a custom email template: what the Dec 1 review left (recorded Dec 1, 2026): not started
 
 From the review of 66a9fc2ed (`renameCustomEmailTemplate`). All LOW.
