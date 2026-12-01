@@ -20,7 +20,7 @@ import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Banknote, Check, ExternalLink, FileText, Loader2, Upload } from "lucide-react";
+import { Banknote, Check, ExternalLink, Eye, FileText, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -299,7 +299,7 @@ function DetailsForm({ profile }: { profile: OwnProfile | null }) {
   );
 }
 
-/** The passport copy on file: its name, and a button to replace it. The file itself is never shown back. */
+/** The passport copy on file: its name, a link to view it and a button to replace it. */
 function PassportCopy({ passport }: { passport: { filename: string; updatedAt: string | null } | null }) {
   const queryClient = useQueryClient();
   const [uploading, setUploading] = useState(false);
@@ -354,10 +354,21 @@ function PassportCopy({ passport }: { passport: { filename: string; updatedAt: s
           )}
         </p>
       </div>
-      <Button type="button" size="sm" variant="outline" disabled={uploading} onClick={() => input.current?.click()}>
-        {uploading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden /> : <Upload className="mr-1.5 h-4 w-4" aria-hidden />}
-        {passport ? "Replace" : "Upload"}
-      </Button>
+      <div className="flex items-center gap-2">
+        {passport && (
+          <Button asChild size="sm" variant="ghost">
+            {/* Opens the person's own copy in a new tab. A plain link: the route streams the file. */}
+            <a href="/api/registrant/payee-profile/passport" target="_blank" rel="noopener noreferrer">
+              <Eye className="mr-1.5 h-4 w-4" aria-hidden />
+              View
+            </a>
+          </Button>
+        )}
+        <Button type="button" size="sm" variant="outline" disabled={uploading} onClick={() => input.current?.click()}>
+          {uploading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden /> : <Upload className="mr-1.5 h-4 w-4" aria-hidden />}
+          {passport ? "Replace" : "Upload"}
+        </Button>
+      </div>
       <input
         ref={input}
         type="file"

@@ -571,6 +571,27 @@ export async function replacePayeePassportFromAccount(input: {
   return { ok: true, passport: { filename: passport.passportFilename, updatedAt: now.toISOString() } };
 }
 
+/**
+ * The person's own passport copy, for My account to show it back to them
+ * (owner, Dec 1, 2026). Null when none is on file. The caller has already
+ * established that the account owns the address. Throws a StorageError when
+ * the file cannot be read: the caller maps it.
+ */
+export async function readOwnPassportCopy(input: {
+  organizationId: string;
+  email: string;
+}): Promise<{ bytes: Buffer; filename: string; mimeType: string } | null> {
+  const profile = await db.payeeProfile.findUnique({
+    where: { organizationId_email: { organizationId: input.organizationId, email: payeeEmailKey(input.email) } },
+    select: { passportUrl: true, passportFilename: true, passportMimeType: true },
+  });
+  if (!profile?.passportUrl || !profile.passportMimeType) return null;
+  // Only ever a type the upload accepts: the browser is told this type.
+  if (!reimbursementDocExtension(profile.passportMimeType)) return null;
+  const bytes = await readStoredFile(profile.passportUrl, UPLOAD_PREFIX.reimbursements);
+  return { bytes, filename: profile.passportFilename ?? "passport", mimeType: profile.passportMimeType };
+}
+
 /** The audit row for a change the person made themselves. Never fails the change, never holds a value. */
 async function recordAccountChange(input: {
   organizationId: string;

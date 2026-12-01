@@ -392,7 +392,7 @@ that reads or writes the table. Never import `db.payeeProfile` anywhere else.
 
 **In My account (signed in).** The **Payment details** section on My details
 (`src/components/registrant/payment-details-card.tsx`,
-`GET/PUT /api/registrant/payee-profile`, `POST .../passport`): the person's own
+`GET/PUT /api/registrant/payee-profile`, `GET/POST .../passport`): the person's own
 details in full, editable, a passport copy to replace, and their claims with
 the link to each form. A save applies to the NEXT claim; a submitted claim
 keeps what was signed. Rules:
@@ -404,7 +404,10 @@ keeps what was signed. Rules:
   to a speaker record, and says to confirm the address.
 - Shown only to a speaker (a profile, or a speaker record on the address);
   everyone else gets `available: false` and the page shows nothing.
-- The passport copy is never served back: the page is told its name.
+- The passport copy is shown back only to its owner: a **View** link beside
+  Replace opens it in a new tab (`GET .../passport`, inline, never cached,
+  60 an hour per user; owner, Dec 1, 2026). The emailed claim link never gets
+  the file.
 - Saving a DIFFERENT passport number takes the copy of the old passport off the
   file (the page asks for the new one), so the next claim never attaches it.
 - A change writes an audit row (`PAYEE_PROFILE`, `UPDATE`) naming the FIELDS
@@ -412,6 +415,14 @@ keeps what was signed. Rules:
 - The organisation comes from the host (`resolveRequestOrgId`). Production's
   address resolves; plain `localhost` does not unless `DEFAULT_ORG_ID` is set,
   so the section is hidden in local development without it.
+
+**The details are shown in full in My account, and the owner accepted what
+that means** (Dec 1, 2026, "I accept the cc risk"). The proof that an account
+owns its address is also set by accepting an invitation, and a reviewer
+invitation's set-password link is copied to its CC and BCC (owner, Nov 19,
+2026). So a copied recipient who sets the password for a new reviewer that
+has claimed before can read and change that person's details. A review that
+raises this again is answered, not fixed.
 
 **Bank details that changed since the last claim are NOT flagged** (owner,
 Dec 1, 2026: finance checks every claim against what was submitted and against

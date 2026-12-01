@@ -6,20 +6,86 @@ import { apiLogger } from "@/lib/logger";
 import { checkRateLimit, getClientIp } from "@/lib/security";
 import { loadRegistrantScope } from "@/lib/registrant-access";
 import { magicMatches, REIMBURSEMENT_DOC_MAX_SIZE, REIMBURSEMENT_DOC_TYPES } from "@/lib/reimbursement/document-files";
-import { loadPayeeAccountView, replacePayeePassportFromAccount } from "@/services/payee-profile-service";
+import { storageErrorResponse } from "@/lib/api-errors";
+import { contentDisposition, truncateFilename } from "@/lib/download-filename";
+import { loadPayeeAccountView, readOwnPassportCopy, replacePayeePassportFromAccount } from "@/services/payee-profile-service";
 
 /**
- * POST /api/registrant/payee-profile/passport: the passport copy a speaker
- * keeps on their payee profile, replaced from My details (Dec 1, 2026).
+ * /api/registrant/payee-profile/passport: the passport copy a speaker keeps on
+ * their payee profile, on My details (Dec 1, 2026).
  *
- * multipart { file }. PDF, JPG or PNG, checked by its first bytes, up to
- * 10 MB: the claim form's own rule (document-files.ts). Same door as the
- * profile itself: a signed-in account that has proven it owns its address.
- * The file is never served back; the page is told its name only.
+ *   POST multipart { file }: replace it. PDF, JPG or PNG, checked by its first
+ *     bytes, up to 10 MB: the claim form's own rule (document-files.ts).
+ *   GET: show it back to its owner, in the browser (owner, Dec 1, 2026).
+ *
+ * Same door as the profile itself: a signed-in account that has proven it owns
+ * its address. The emailed claim link never gets the file.
  */
 
 const ROUTE = "registrant/payee-profile/passport";
 const UPLOAD_LIMIT = 20;
+const VIEW_LIMIT = 60;
+
+export async function GET(req: Request) {
+  let userId: string | undefined;
+  try {
+    const session = await auth();
+    userId = session?.user?.id;
+    if (!userId) {
+      apiLogger.warn({ msg: "payee-passport:unauthorized" });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const owner = userId;
+
+    const rl = checkRateLimit({ key: `payee-passport-view:${owner}`, limit: VIEW_LIMIT, windowMs: 60 * 60 * 1000 });
+    if (!rl.allowed) {
+      apiLogger.warn({ msg: "payee-passport:view-rate-limited", userId: owner, retryAfterSeconds: rl.retryAfterSeconds });
+      return NextResponse.json(
+        { error: "Too many requests. Please try again later.", retryAfterSeconds: rl.retryAfterSeconds, limit: VIEW_LIMIT, windowSeconds: 3600 },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } },
+      );
+    }
+
+    const orgId = await resolveRequestOrgId(req);
+    return await runWithTenantLane(orgId, { route: ROUTE, userId: owner }, async () => {
+      const scope = await loadRegistrantScope(owner, { sessionTokenVersion: session?.user?.tokenVersion });
+      if (!scope) {
+        apiLogger.warn({ msg: "payee-passport:user-not-found", userId: owner });
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      // The address alone is never enough: the file is kept under the address.
+      if (!orgId || !scope.confirmed) {
+        apiLogger.warn({ msg: "payee-passport:view-refused", userId: owner, confirmed: scope.confirmed });
+        return NextResponse.json({ error: "Confirm your email address to see your passport copy.", code: "NOT_AVAILABLE" }, { status: 403 });
+      }
+      let copy: Awaited<ReturnType<typeof readOwnPassportCopy>>;
+      try {
+        copy = await readOwnPassportCopy({ organizationId: orgId, email: scope.email });
+      } catch (err) {
+        const res = storageErrorResponse(err, { route: "payee-passport", notFoundMessage: "Passport copy not found", userId: owner });
+        if (res) return res;
+        throw err;
+      }
+      if (!copy) {
+        apiLogger.warn({ msg: "payee-passport:none-on-file", userId: owner });
+        return NextResponse.json({ error: "Passport copy not found" }, { status: 404 });
+      }
+      apiLogger.info({ msg: "payee-passport:viewed", userId: owner, size: copy.bytes.length });
+      return new NextResponse(new Uint8Array(copy.bytes), {
+        headers: {
+          "Content-Type": copy.mimeType,
+          "Content-Disposition": contentDisposition(truncateFilename(copy.filename) || "passport", "inline"),
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'none'; script-src 'none'",
+        },
+      });
+    });
+  } catch (err) {
+    apiLogger.error({ err, msg: "payee-passport:view-failed", userId });
+    return NextResponse.json({ error: "Could not load the passport copy." }, { status: 500 });
+  }
+}
 
 export async function POST(req: Request) {
   let userId: string | undefined;

@@ -26,6 +26,7 @@ import {
   loadPayeeAccountView,
   loadSavedDetailsForClaim,
   payeeEmailKey,
+  readOwnPassportCopy,
   savedPartsOffered,
   replacePayeePassportFromAccount,
   savePayeeProfileFromClaim,
@@ -497,5 +498,28 @@ describe("replacePayeePassportFromAccount", () => {
     expect(result).toMatchObject({ ok: false, code: "UNSUPPORTED_TYPE" });
     expect(mockStorage.uploadFile).not.toHaveBeenCalled();
     expect(mockDb.payeeProfile.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("readOwnPassportCopy (My account's View)", () => {
+  const who = { organizationId: "org1", email: " Jane@Example.com " };
+
+  it("reads the profile's own file, looked up by the lower-cased address in this organisation", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ passportUrl: PASSPORT.url, passportFilename: "passport.pdf", passportMimeType: "application/pdf" });
+    const copy = await readOwnPassportCopy(who);
+    expect(copy).toMatchObject({ filename: "passport.pdf", mimeType: "application/pdf" });
+    expect(copy?.bytes.toString()).toBe("%PDF-bytes");
+    expect(mockDb.payeeProfile.findUnique.mock.calls[0][0].where).toEqual({ organizationId_email: { organizationId: "org1", email: "jane@example.com" } });
+    expect(mockStorage.readStoredFile).toHaveBeenCalledWith(PASSPORT.url, "/uploads/reimbursements/");
+  });
+
+  it("is null when there is no profile, no copy, or a stored type the upload would not take", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue(null);
+    expect(await readOwnPassportCopy(who)).toBeNull();
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ passportUrl: null, passportFilename: null, passportMimeType: null });
+    expect(await readOwnPassportCopy(who)).toBeNull();
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ passportUrl: PASSPORT.url, passportFilename: "x.html", passportMimeType: "text/html" });
+    expect(await readOwnPassportCopy(who)).toBeNull();
+    expect(mockStorage.readStoredFile).not.toHaveBeenCalled();
   });
 });

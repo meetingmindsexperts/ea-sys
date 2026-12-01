@@ -13,6 +13,7 @@ const { mockAuth, mockScope, mockService, mockRateLimit, mockLogger } = vi.hoist
     loadPayeeAccountView: vi.fn(),
     updatePayeeProfileFromAccount: vi.fn(),
     replacePayeePassportFromAccount: vi.fn(),
+    readOwnPassportCopy: vi.fn(),
   },
   mockRateLimit: vi.fn(() => ({ allowed: true, retryAfterSeconds: 0 })),
   mockLogger: { error: vi.fn(), info: vi.fn(), warn: vi.fn(), debug: vi.fn() },
@@ -27,7 +28,8 @@ vi.mock("@/lib/registrant-access", () => ({ loadRegistrantScope: mockScope }));
 vi.mock("@/services/payee-profile-service", () => mockService);
 
 import { GET, PUT } from "@/app/api/registrant/payee-profile/route";
-import { POST as passportPost } from "@/app/api/registrant/payee-profile/passport/route";
+import { GET as passportGet, POST as passportPost } from "@/app/api/registrant/payee-profile/passport/route";
+import { StorageError } from "@/lib/storage-errors";
 
 const details = {
   fullName: "JANE MARY DOE",
@@ -180,5 +182,48 @@ describe("POST /api/registrant/payee-profile/passport", () => {
     const res = await passportPost(upload(null));
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ limit: 20, windowSeconds: 3600 });
+  });
+});
+
+describe("GET /api/registrant/payee-profile/passport (View)", () => {
+  const view = () => new Request("http://localhost/api/registrant/payee-profile/passport");
+
+  it("shows a confirmed account its own copy, inline, never cached and never sniffed", async () => {
+    mockService.readOwnPassportCopy.mockResolvedValue({ bytes: Buffer.from(PDF), filename: "my passport.pdf", mimeType: "application/pdf" });
+    const res = await passportGet(view());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/pdf");
+    expect(res.headers.get("Content-Disposition")).toMatch(/^inline/);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(PDF);
+    // Under the DATABASE's address, in the host's organisation.
+    expect(mockService.readOwnPassportCopy).toHaveBeenCalledWith({ organizationId: "org1", email: "jane@example.com" });
+  });
+
+  it("refuses an account that has not proven its address, before any file is read", async () => {
+    mockScope.mockResolvedValue({ userId: "u1", email: "jane@example.com", confirmed: false });
+    const res = await passportGet(view());
+    expect(res.status).toBe(403);
+    expect(mockService.readOwnPassportCopy).not.toHaveBeenCalled();
+    expect(mockLogger.warn).toHaveBeenCalledWith(expect.objectContaining({ msg: "payee-passport:view-refused", userId: "u1" }));
+  });
+
+  it("404s when nothing is on file, and when the stored file is gone", async () => {
+    mockService.readOwnPassportCopy.mockResolvedValue(null);
+    expect((await passportGet(view())).status).toBe(404);
+    mockService.readOwnPassportCopy.mockRejectedValue(new StorageError("not-found", "No such stored file"));
+    expect((await passportGet(view())).status).toBe(404);
+  });
+
+  it("401s without a session and 429s at the view limit", async () => {
+    mockAuth.mockResolvedValue(null);
+    expect((await passportGet(view())).status).toBe(401);
+    mockAuth.mockResolvedValue({ user: { id: "u1", tokenVersion: 3 } });
+    mockRateLimit.mockReturnValue({ allowed: false, retryAfterSeconds: 60 });
+    const res = await passportGet(view());
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ limit: 60, windowSeconds: 3600 });
+    expect(mockService.readOwnPassportCopy).not.toHaveBeenCalled();
   });
 });

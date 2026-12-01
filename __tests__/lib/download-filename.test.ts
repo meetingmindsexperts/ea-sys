@@ -187,6 +187,7 @@ describe("every download header in src/", () => {
       "src/app/api/public/events/[slug]/floor-plan/[token]/pdf/route.ts",
       "src/app/api/public/events/[slug]/registrations/[registrationId]/document/route.ts",
       "src/app/api/registrant/my-group/[groupId]/invoice/[invoiceId]/route.ts",
+      "src/app/api/registrant/payee-profile/passport/route.ts",
       "src/app/api/registrant/registrations/[registrationId]/invoices/[invoiceId]/pdf/route.ts",
       "src/lib/webinar/handout-download.ts",
     ]);

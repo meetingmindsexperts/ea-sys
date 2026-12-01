@@ -54,15 +54,15 @@ From the review of `{{profileFormLink}}` (cc58509fc, Nov 27, 2026):
 8. **LOW: the editor accepts `{{profileFormLink}}` (and `{{honorarium}}`) in every built-in template sent from Communications**, eleven of them, while only the speaker ones fill it; in the others each email is refused as it is built, loudly. `BUILT_IN_BULK_TOKEN_KEYS` is one list for all of them; a per-audience list would close it.
 9. **LOW: the agreement and presenter-agreement detectors have the gap the profile form link's had** (`templateUsesAgreementBlock`, `templateUsesPresenterAgreementLink`): a token typed with spaces in a typed email is not seen and renders empty. Saved templates are normalised on save. Fix: `normalizeTemplateTokens` before the test, as `templateUsesRsvpToken` and `profileFormLinkForSend` do.
 
-## Payee profile: what the Dec 1 review left (recorded Dec 1, 2026): one owner decision open
+## Payee profile: what the Dec 1 review left (recorded Dec 1, 2026): not started
 
 Review of `ba1a91f6c` (0 BLOCKER, 1 HIGH, 3 MED, 5 LOW). Fixed in the follow-up: the HIGH, M1, M3, L1, L2, L3. Left:
 
-- **M2, OWNER DECISION.** My account shows a speaker's bank and passport details in FULL to an account that has "proven its address", and that proof is also set by accepting an invitation. A reviewer invitation's set-password link is copied to its CC and BCC (owner, Nov 19, 2026), so a copied recipient who sets the password for a new reviewer that has claimed before could read and rewrite that person's details. The CC risk was accepted when the stake was reviews. Options: mask the numbers in My account too (change by retyping), leave it, or stop sending the set-password link to copies when the reviewer has details on file.
+- **M2, DECIDED: accepted by the owner (Dec 1, 2026, "I accept the cc risk").** My account shows a speaker's bank and passport details in FULL to an account that has "proven its address", and that proof is also set by accepting an invitation. A reviewer invitation's set-password link is copied to its CC and BCC (owner, Nov 19, 2026), so a copied recipient who sets the password for a new reviewer that has claimed before could read and rewrite that person's details. Nothing to build; recorded in docs/SPEAKER_REIMBURSEMENT.md §9.
 - **L4.** A passport file can be left with no row naming it: an upload followed by a failed profile write, or two replacements at once. An orphan is harmless and nothing sweeps them.
 - **L5.** "Use the passport details on file" together with a passport uploaded on the same claim leaves the profile with the old number beside the new copy. Usually a clearer scan of the same passport; a test pins the behaviour.
 - **Older, not from this change:** the public `GET` of a claim sends no `Cache-Control: no-store`.
-- **A viewer for the passport copy in My account** (owner asked, Dec 1, 2026): not built; it depends on M2.
+- **A viewer for the passport copy in My account** (owner asked, Dec 1, 2026): BUILT the same day, after M2 was decided.
 
 ## Request timing log: what the Nov 30 review left (recorded Nov 30, 2026): not started
 

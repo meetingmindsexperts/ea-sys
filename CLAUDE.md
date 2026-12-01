@@ -458,6 +458,7 @@ Clients (including AI agents) should parse `retryAfterSeconds` and back off. Do 
 | Schedule a webinar's email sequence `PUT` / `POST /api/events/[id]/webinar/sequence` (per event, shared by everyone) | 30 | 1 hr |
 | Own payment details save `PUT /api/registrant/payee-profile` (per user) | 30 | 1 hr |
 | Own passport copy upload `POST /api/registrant/payee-profile/passport` (per user) | 20 | 1 hr |
+| Own passport copy view `GET /api/registrant/payee-profile/passport` (per user) | 60 | 1 hr |
 | Login FAILURES per email (every login door; successes not counted) | 10 | 15 min |
 | Login FAILURES per IP (every login door; successes not counted) | 100 | 15 min |
 
