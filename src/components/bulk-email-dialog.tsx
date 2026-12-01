@@ -67,8 +67,8 @@ import { formatPersonName } from "@/lib/utils";
 import { isCustomTemplateSlug } from "@/lib/email-template-slugs";
 import { sessionRoleFilterLabel } from "@/lib/session-roles";
 import { useSessionRoleDefs } from "@/hooks/use-session-roles";
-import { stripDocumentWrapper } from "@/lib/email-utils";
 import { describeCertificateCoverSources } from "@/lib/certificates/email-tokens";
+import { coverFromSavedTemplate } from "@/lib/certificates/cover-sources";
 import {
   PAYMENT_STATUS_DISPLAY_ORDER,
   PAYMENT_STATUS_LABELS,
@@ -651,10 +651,10 @@ export function BulkEmailDialog({
     if (value.startsWith("tpl:")) {
       const t = customTemplates.find((x) => x.slug === value.slice(4));
       if (!t) return;
-      setCustomSubject(t.subject);
-      // Legacy saved templates can be full HTML documents — strip to the
-      // body fragment so the cert pipeline's branding wrapper isn't nested.
-      setCustomMessage(stripDocumentWrapper(t.htmlContent));
+      // The same copy the Issue tab's cover-email step makes (cover-sources.ts).
+      const cover = coverFromSavedTemplate(t);
+      setCustomSubject(cover.subject);
+      setCustomMessage(cover.body);
     }
   };
 

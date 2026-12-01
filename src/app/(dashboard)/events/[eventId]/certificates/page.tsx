@@ -102,6 +102,7 @@ import {
   pickSingleCoverEmail,
 } from "@/lib/certificates/email-tokens";
 import { useEmailTemplates } from "@/hooks/use-api";
+import { savedCoverTemplates } from "@/lib/certificates/cover-sources";
 
 // Lazy-load the canvas editor — pdfjs-dist + react-rnd stay off the
 // dashboard's first-paint critical path until the operator opens the
@@ -404,7 +405,7 @@ export default function CertificatesPage() {
   // category template for one.
   const emailTemplatesQuery = useEmailTemplates(eventId);
   const emailTemplateRows = emailTemplatesQuery.data?.templates as
-    | Array<{ slug: string; subject: string; htmlContent: string; isActive: boolean }>
+    | Array<{ slug: string; name: string; subject: string; htmlContent: string; isActive: boolean }>
     | undefined;
   // Until the list arrives the dialog would pre-fill with the built-in text,
   // and a manual run freezes whatever the dialog showed (review M2), so the
@@ -1707,192 +1708,8 @@ export default function CertificatesPage() {
         </TabsContent>
 
         <TabsContent value="issue" className="space-y-6 mt-6">
-          {/* Survey-gated auto-issue observability — retry/backoff state +
-              delivery counts for certs issued automatically on survey
-              completion. Read-only; polls itself. */}
-          <AutoIssueAnalyticsCard eventId={eventId} />
-          {/* Runs in progress — non-terminal runs surviving across page
-              refreshes. The page's local activeRunIds state is React-only
-              (lost on refresh / tab close), so without this server-backed
-              list, a run sitting at AWAITING_REVIEW becomes invisible
-              the moment the operator reloads. Resume lifts the run into
-              the active panel below by picking its template + seeding
-              activeRunIds — the existing per-run polling + Send/Cancel
-              UI takes over from there. */}
-          {activeRuns.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Loader2 className="h-4 w-4 text-amber-600 animate-spin" />
-                  Runs in progress ({activeRuns.length})
-                </CardTitle>
-                <CardDescription>
-                  Active certificate-issue runs for this event. Resume one to
-                  spot-check rendered PDFs, send emails, or cancel.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {activeRuns.map((r) => {
-                  const isCurrent = Boolean(
-                    primaryIssueTemplateId && activeRunIds[primaryIssueTemplateId] === r.id,
-                  );
-                  return (
-                    <div
-                      key={r.id}
-                      className="flex items-center justify-between gap-2 rounded-md border p-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-medium truncate">
-                            {runDisplayName(r, templates)}
-                          </span>
-                          <RunStatusBadge status={r.status} />
-                        </div>
-                        <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3">
-                          <span>Total: {r.totalCount}</span>
-                          <span>Rendered: {r.renderedCount}</span>
-                          <span>Emailed: {r.emailedCount}</span>
-                          {r.failedCount > 0 && (
-                            <span className="text-red-600">
-                              Failed: {r.failedCount}
-                            </span>
-                          )}
-                          <span className="text-muted-foreground/70">
-                            triggered{" "}
-                            {new Date(r.triggeredAt).toLocaleString(undefined, {
-                              dateStyle: "short",
-                              timeStyle: "short",
-                            })}
-                          </span>
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant={isCurrent ? "secondary" : "outline"}
-                        onClick={() => {
-                          // Pick the run's template set so the panel below
-                          // renders for it. The activeRunIds entries (keyed
-                          // by templateId) drive the per-run polling query.
-                          const ids = runTemplateIdSet(r);
-                          if (ids.length > 0) {
-                            setIssueTemplateIds(ids);
-                            setActiveRunIds((cur) => ({
-                              ...cur,
-                              ...Object.fromEntries(ids.map((id) => [id, r.id])),
-                            }));
-                          }
-                        }}
-                        disabled={runTemplateIdSet(r).length === 0 || isCurrent}
-                      >
-                        {isCurrent ? "Showing below" : "Resume"}
-                      </Button>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Run history — terminal runs (COMPLETED, FAILED, CANCELLED)
-              for audit-trail visibility. Operator wants to see 'what
-              I sent yesterday', 'which batches failed', 'did I already
-              issue to this cohort'. Capped at 50 by the endpoint;
-              ordered newest-first. Each row clickable to View — same
-              mutation path as Resume above, loads the run into the
-              per-run panel below where the spot-check PDF links still
-              work for COMPLETED runs (the cert PDFs are kept forever
-              for audit). FAILED runs are also viewable so the
-              operator can see what went wrong; CANCELLED runs are
-              there for completeness. */}
-          {historyRuns.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <FileText className="h-4 w-4 text-muted-foreground" />
-                  Run history ({historyRuns.length})
-                </CardTitle>
-                <CardDescription>
-                  Past certificate-issue runs &mdash; sent, cancelled, and
-                  failed. Click <strong>View</strong> on a row to inspect
-                  rendered PDFs, the recipient list, or per-item failure
-                  reasons. The cert PDFs are preserved forever for audit.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {historyRuns.map((r) => {
-                  const isCurrent = Boolean(
-                    primaryIssueTemplateId && activeRunIds[primaryIssueTemplateId] === r.id,
-                  );
-                  const finishedAt = r.emailerFinishedAt ?? r.rendererFinishedAt;
-                  return (
-                    <div
-                      key={r.id}
-                      className="flex items-center justify-between gap-2 rounded-md border p-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-medium truncate">
-                            {runDisplayName(r, templates)}
-                          </span>
-                          <RunStatusBadge status={r.status} />
-                        </div>
-                        <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3">
-                          <span>Total: {r.totalCount}</span>
-                          <span>
-                            Emailed:{" "}
-                            <strong
-                              className={
-                                r.emailedCount === r.totalCount
-                                  ? "text-emerald-700"
-                                  : ""
-                              }
-                            >
-                              {r.emailedCount}
-                            </strong>
-                          </span>
-                          {r.failedCount > 0 && (
-                            <span className="text-red-600">
-                              Failed: {r.failedCount}
-                            </span>
-                          )}
-                          <span className="text-muted-foreground/70">
-                            {runEndedVerb(r.status)}{" "}
-                            {finishedAt
-                              ? new Date(finishedAt).toLocaleString(undefined, {
-                                  dateStyle: "short",
-                                  timeStyle: "short",
-                                })
-                              : new Date(r.triggeredAt).toLocaleString(undefined, {
-                                  dateStyle: "short",
-                                  timeStyle: "short",
-                                })}
-                          </span>
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant={isCurrent ? "secondary" : "ghost"}
-                        onClick={() => {
-                          const ids = runTemplateIdSet(r);
-                          if (ids.length > 0) {
-                            setIssueTemplateIds(ids);
-                            setActiveRunIds((cur) => ({
-                              ...cur,
-                              ...Object.fromEntries(ids.map((id) => [id, r.id])),
-                            }));
-                          }
-                        }}
-                        disabled={runTemplateIdSet(r).length === 0 || isCurrent}
-                      >
-                        {isCurrent ? "Showing below" : "View"}
-                      </Button>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          )}
-
+          {/* Issue certificates comes FIRST (owner, Dec 1, 2026): it is what the tab
+              is opened for, and the run lists under it grow with every send. */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -2393,6 +2210,192 @@ export default function CertificatesPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Survey-gated auto-issue observability — retry/backoff state +
+              delivery counts for certs issued automatically on survey
+              completion. Read-only; polls itself. */}
+          <AutoIssueAnalyticsCard eventId={eventId} />
+          {/* Runs in progress — non-terminal runs surviving across page
+              refreshes. The page's local activeRunIds state is React-only
+              (lost on refresh / tab close), so without this server-backed
+              list, a run sitting at AWAITING_REVIEW becomes invisible
+              the moment the operator reloads. Resume lifts the run into
+              the active panel above by picking its template + seeding
+              activeRunIds — the existing per-run polling + Send/Cancel
+              UI takes over from there. */}
+          {activeRuns.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Loader2 className="h-4 w-4 text-amber-600 animate-spin" />
+                  Runs in progress ({activeRuns.length})
+                </CardTitle>
+                <CardDescription>
+                  Active certificate-issue runs for this event. Resume one to
+                  spot-check rendered PDFs, send emails, or cancel.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {activeRuns.map((r) => {
+                  const isCurrent = Boolean(
+                    primaryIssueTemplateId && activeRunIds[primaryIssueTemplateId] === r.id,
+                  );
+                  return (
+                    <div
+                      key={r.id}
+                      className="flex items-center justify-between gap-2 rounded-md border p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="font-medium truncate">
+                            {runDisplayName(r, templates)}
+                          </span>
+                          <RunStatusBadge status={r.status} />
+                        </div>
+                        <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3">
+                          <span>Total: {r.totalCount}</span>
+                          <span>Rendered: {r.renderedCount}</span>
+                          <span>Emailed: {r.emailedCount}</span>
+                          {r.failedCount > 0 && (
+                            <span className="text-red-600">
+                              Failed: {r.failedCount}
+                            </span>
+                          )}
+                          <span className="text-muted-foreground/70">
+                            triggered{" "}
+                            {new Date(r.triggeredAt).toLocaleString(undefined, {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={isCurrent ? "secondary" : "outline"}
+                        onClick={() => {
+                          // Pick the run's template set so the panel above
+                          // renders for it. The activeRunIds entries (keyed
+                          // by templateId) drive the per-run polling query.
+                          const ids = runTemplateIdSet(r);
+                          if (ids.length > 0) {
+                            setIssueTemplateIds(ids);
+                            setActiveRunIds((cur) => ({
+                              ...cur,
+                              ...Object.fromEntries(ids.map((id) => [id, r.id])),
+                            }));
+                          }
+                        }}
+                        disabled={runTemplateIdSet(r).length === 0 || isCurrent}
+                      >
+                        {isCurrent ? "Showing above" : "Resume"}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Run history — terminal runs (COMPLETED, FAILED, CANCELLED)
+              for audit-trail visibility. Operator wants to see 'what
+              I sent yesterday', 'which batches failed', 'did I already
+              issue to this cohort'. Capped at 50 by the endpoint;
+              ordered newest-first. Each row clickable to View — same
+              mutation path as Resume above, loads the run into the
+              per-run panel above where the spot-check PDF links still
+              work for COMPLETED runs (the cert PDFs are kept forever
+              for audit). FAILED runs are also viewable so the
+              operator can see what went wrong; CANCELLED runs are
+              there for completeness. */}
+          {historyRuns.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <FileText className="h-4 w-4 text-muted-foreground" />
+                  Run history ({historyRuns.length})
+                </CardTitle>
+                <CardDescription>
+                  Past certificate-issue runs &mdash; sent, cancelled, and
+                  failed. Click <strong>View</strong> on a row to inspect
+                  rendered PDFs, the recipient list, or per-item failure
+                  reasons. The cert PDFs are preserved forever for audit.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {historyRuns.map((r) => {
+                  const isCurrent = Boolean(
+                    primaryIssueTemplateId && activeRunIds[primaryIssueTemplateId] === r.id,
+                  );
+                  const finishedAt = r.emailerFinishedAt ?? r.rendererFinishedAt;
+                  return (
+                    <div
+                      key={r.id}
+                      className="flex items-center justify-between gap-2 rounded-md border p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="font-medium truncate">
+                            {runDisplayName(r, templates)}
+                          </span>
+                          <RunStatusBadge status={r.status} />
+                        </div>
+                        <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3">
+                          <span>Total: {r.totalCount}</span>
+                          <span>
+                            Emailed:{" "}
+                            <strong
+                              className={
+                                r.emailedCount === r.totalCount
+                                  ? "text-emerald-700"
+                                  : ""
+                              }
+                            >
+                              {r.emailedCount}
+                            </strong>
+                          </span>
+                          {r.failedCount > 0 && (
+                            <span className="text-red-600">
+                              Failed: {r.failedCount}
+                            </span>
+                          )}
+                          <span className="text-muted-foreground/70">
+                            {runEndedVerb(r.status)}{" "}
+                            {finishedAt
+                              ? new Date(finishedAt).toLocaleString(undefined, {
+                                  dateStyle: "short",
+                                  timeStyle: "short",
+                                })
+                              : new Date(r.triggeredAt).toLocaleString(undefined, {
+                                  dateStyle: "short",
+                                  timeStyle: "short",
+                                })}
+                          </span>
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={isCurrent ? "secondary" : "ghost"}
+                        onClick={() => {
+                          const ids = runTemplateIdSet(r);
+                          if (ids.length > 0) {
+                            setIssueTemplateIds(ids);
+                            setActiveRunIds((cur) => ({
+                              ...cur,
+                              ...Object.fromEntries(ids.map((id) => [id, r.id])),
+                            }));
+                          }
+                        }}
+                        disabled={runTemplateIdSet(r).length === 0 || isCurrent}
+                      >
+                        {isCurrent ? "Showing above" : "View"}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
       </Tabs>
 
@@ -2528,6 +2531,9 @@ export default function CertificatesPage() {
               coverTemplatesNotice
             }
             submitting={issueMutation.isPending}
+            // The organiser's own saved templates (a thank-you to faculty,
+            // say) can be the cover email: "Start from" in the dialog.
+            savedTemplates={savedCoverTemplates(emailTemplateRows)}
             onSubmit={({ emailSubject, emailBody }) => {
               if (issueTemplateIds.length === 0) return;
               issueMutation.mutate(

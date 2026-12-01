@@ -1149,3 +1149,20 @@ the first 200, so every new row for that template is held back.
   covers the same job without touching an import that moves seats; see `docs/ROADMAP.md`.
 - The tenancy suite gained tests for the new table that have not been run locally (the
   pooler was not up); they run in CI.
+
+## Issue tab: the cover email can start from a saved template (Dec 1, 2026)
+
+The cover-email step of a manual run (`cert-email-editor-dialog.tsx`, opened by "Issue
+certificates to N people") has a **Start from** picker: "Certificate email" (the wording the
+dialog opens with: the event's category template for one certificate, the bundle template for
+several) or any of the organiser's own active saved email templates. Picking one is a COPY into
+the subject and body, as in the send dialog's "Cover email" picker; both list and copy through
+`src/lib/certificates/cover-sources.ts` (`savedCoverTemplates`, `coverFromSavedTemplate`, which
+takes only the body of a template saved as a whole document). The run stores what the fields
+hold on confirm (`CertificateIssueRun.emailSubject` / `emailBody`), so nothing changed on the
+server. Tokens resolve through the certificate resolver only: a speaker-email token such as
+`{{presentationDetails}}` in a copied template renders blank (`cert-email-token:unknown`).
+
+The Issue certificates card is the FIRST card on the tab since the same day (owner); the
+auto-issue summary and the run lists follow, and a run opened from them says "Showing above".
+

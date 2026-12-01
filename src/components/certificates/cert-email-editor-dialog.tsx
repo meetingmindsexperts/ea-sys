@@ -10,6 +10,12 @@
  * duration of the run). The per-template cover editor that also used this
  * dialog was removed on Sep 18, 2026.
  *
+ * "Start from" (Dec 1, 2026): the organiser's own saved email templates can be
+ * copied into the subject and body, so a thank-you email written for faculty
+ * goes out WITH the certificates from here. A copy, as in the send dialog's
+ * Cover email picker (src/lib/certificates/cover-sources.ts): what is sent is
+ * what the fields hold on confirm.
+ *
  * The Tiptap editor is lazy-loaded so pdf-lib + tiptap don't load on
  * tabs that don't need them. Matches the lazy pattern used by the
  * existing bulk-email dialog + event content editors.
@@ -28,8 +34,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Send } from "lucide-react";
 import { COVER_EMAIL_TOKENS } from "@/lib/certificates/email-tokens";
+import { coverFromSavedTemplate, type SavedCoverTemplate } from "@/lib/certificates/cover-sources";
 import type { CertificateType } from "@prisma/client";
 
 const TiptapEditor = dynamic(
@@ -67,7 +75,13 @@ export interface CertEmailEditorDialogProps {
   /** Called with the operator-confirmed subject + body. The dialog
    *  trims subject + body before calling. */
   onSubmit: (vars: { emailSubject: string; emailBody: string }) => void;
+  /** The organiser's own saved email templates, offered under "Start from".
+   *  None: the picker is not shown. */
+  savedTemplates?: SavedCoverTemplate[];
 }
+
+/** The picker's value for the wording the dialog opened with. */
+const CERTIFICATE_WORDING = "default";
 
 export function CertEmailEditorDialog({
   open,
@@ -80,6 +94,7 @@ export function CertEmailEditorDialog({
   helperText,
   submitting,
   onSubmit,
+  savedTemplates = [],
 }: CertEmailEditorDialogProps) {
   // Local state — only persisted out on Confirm. Cancel preserves the
   // operator's pre-existing draft on the next open (parent owns
@@ -90,6 +105,9 @@ export function CertEmailEditorDialog({
   // remounts it (Nov 18, 2026: the token never showed, and the next
   // keystroke dropped it).
   const [editorKey, setEditorKey] = useState(0);
+  // Which wording the fields were last filled from. A later edit simply
+  // differs from it: the fields are what is sent.
+  const [source, setSource] = useState(CERTIFICATE_WORDING);
 
   // Seed from the initials only when the dialog OPENS (React 19 "store info
   // from previous renders"). Re-seeding whenever the initials change would
@@ -101,7 +119,20 @@ export function CertEmailEditorDialog({
     if (open) {
       setSubject(initialSubject);
       setBody(initialBody);
+      setSource(CERTIFICATE_WORDING);
     }
+  }
+
+  /** Copy a wording into the fields: the certificate one the dialog opened with, or a saved template. */
+  function startFrom(value: string) {
+    const saved = savedTemplates.find((t) => `tpl:${t.slug}` === value);
+    if (value !== CERTIFICATE_WORDING && !saved) return;
+    const cover = saved ? coverFromSavedTemplate(saved) : { subject: initialSubject, body: initialBody };
+    setSource(value);
+    setSubject(cover.subject);
+    setBody(cover.body);
+    // The editor reads its content only when it mounts.
+    setEditorKey((k) => k + 1);
   }
 
   const tokensForCategory = useMemo(
@@ -144,6 +175,36 @@ export function CertEmailEditorDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {savedTemplates.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="cert-email-source">Start from</Label>
+              <Select value={source} onValueChange={startFrom} disabled={submitting}>
+                <SelectTrigger id="cert-email-source" className="data-[size=default]:h-auto min-h-12 py-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={CERTIFICATE_WORDING}>
+                    <div>
+                      <div className="font-medium">Certificate email</div>
+                      <div className="text-xs text-muted-foreground">The event&apos;s certificate email wording</div>
+                    </div>
+                  </SelectItem>
+                  {savedTemplates.map((t) => (
+                    <SelectItem key={t.slug} value={`tpl:${t.slug}`}>
+                      <div>
+                        <div className="font-medium">{t.name}</div>
+                        <div className="text-xs text-muted-foreground">Saved email template (Communications → Email Templates)</div>
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Picking one replaces the subject and body below with a copy of it. Edit freely before sending; a token
+                this email cannot fill is left blank.
+              </p>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="cert-email-subject">Subject</Label>
             <Input

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Certificates, Issue tab: start the cover email from a saved template, and the Issue card comes first (December 1, 2026)
+
+Owner, for GCC Hub: "Richard wants to send [the thank-you email for faculty] and the CME certificate attached", then, of the Issue tab, "build it here" and "move issue certificates card to the top".
+
+- **Start from.** The cover-email step that opens on "Issue certificates to N people" has a "Start from" picker: the event's certificate email wording (as before), or any of the organiser's own saved email templates. Picking one replaces the subject and body with a copy of it, still editable; picking "Certificate email" puts the original wording back. So a thank-you written for faculty goes out with the certificates attached, from the tab where certificates are issued. The send dialog's "Certificates" email type already had this under "Cover email"; both now list and copy through `src/lib/certificates/cover-sources.ts`. Nothing changed on the server: the run stores the subject and body it is given, as it always did.
+- **Issue certificates first.** The card was under the auto-issue summary and two run lists, which grow with every send. It is now the first thing on the tab; a past run opened with View or Resume says "Showing above".
+
+A saved template's tokens are filled by the certificate email's own list (name, event, certificate type and serial, and so on); one it does not know is left blank, which the picker says. Checked in the browser on the local copy without sending: the picker lists the saved templates, fills and restores the fields, and the tab's order is Issue certificates, auto-issue, run history.
+
 ### Abstracts: an author is shown the status, not the reviewing behind it (December 1, 2026)
 
 Owner: "authors should not see the scores, they should see whether accepted or rejected once the organizer moves the status". Until now an author read, on their own abstract, the mean score with the number of reviews (on their list) and every reviewer's written notes with the mean score (on the abstract), as soon as a reviewer submitted and before anyone decided. On production 112 MEHF2027 abstracts had reviews, all still Submitted or Under review, every author with an account; 39 carried written notes.
