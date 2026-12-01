@@ -102,7 +102,8 @@ export function CreateDealDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}>
-      <DialogContent className="sm:max-w-lg">
+      {/* Wide, two columns (owner, Dec 1, 2026): one column ran past the screen's height. */}
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>New deal</DialogTitle>
           <DialogDescription asChild>
@@ -114,6 +115,7 @@ export function CreateDealDialog({
           value={form}
           onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
           idPrefix="deal"
+          columns={2}
           eventHint={<p className="text-xs text-muted-foreground">Every deal is sold against a project.</p>}
           companyHint={
             <p className="text-xs text-muted-foreground">
