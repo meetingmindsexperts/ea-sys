@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Email: `{{profileFormAsks}}` works in any email to speakers (December 1, 2026)
+
+Owner: "add it {{profileFormAsks}}". The built-in Speaker Profile Form Request says "We are asking you for:" and then lists what THIS speaker's form asks for (photo, bio, passport, cover letter, presentation: the organiser's choice for the event, or for that one speaker). Only the speaker page's own "send the form" filled that list, so a copy of the request made with Duplicate could not be sent to all speakers from Communications: the send was refused on the token (ROADMAP, the MED left from the review of cc58509fc).
+
+- `{{profileFormAsks}}` and its text form `{{profileFormAsksText}}` are in the token map (`src/lib/email-token-map.ts`) for a send to speakers: a saved template, a built-in template sent from Communications, a typed email and a speaker's own Send Email all fill it. A send to another audience that names it is refused when it is sent or scheduled, as for `{{profileFormLink}}`.
+- The list is built once, in the shared speaker context (`buildSpeakerEmailContext`, which now reads `Speaker.profileFormItems` and the event's settings in the two queries it already made), from the rule the form itself asks (`askedProfileItems`), and handed on by `speakerTokenValues`. No sender assigns it by hand and no query was added.
+- The one-speaker preview shows that speaker's real list. A preview with no speaker chosen still shows the sample (photo and presentation).
+- The speaker page's "send the form" is unchanged: it calls the same two functions.
+
 ### Abstracts: an organiser can give an abstract to another author (December 1, 2026)
 
 Owner: "can we move abstract from one author to another?". An abstract's author was fixed when it was created; the only way to move one was to create it again under the other person and delete the original, losing its reviews, reviewer assignments and number. On MEHF2027, 32 of 118 authors hold more than one abstract, which is what colleagues submitting for each other looks like.

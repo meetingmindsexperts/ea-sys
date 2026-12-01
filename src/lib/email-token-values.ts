@@ -84,6 +84,9 @@ export function speakerTokenValues(
     honorarium: ctx?.honorarium ?? "0.00",
     honorariumAmount: ctx?.honorariumAmount ?? "0.00",
     honorariumCurrency: ctx?.honorariumCurrency ?? "",
+    // What their profile form asks for, beside {{profileFormLink}}.
+    profileFormAsks: ctx?.profileFormAsks ?? "",
+    profileFormAsksText: ctx?.profileFormAsksText ?? "",
   } satisfies TokenValues;
 }
 

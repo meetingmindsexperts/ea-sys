@@ -16,6 +16,7 @@ import { resolveTimezone, formatDateInTz, formatTimeInTz, tzLabel } from "./even
 import { DEFAULT_SPEAKER_AGREEMENT_HTML } from "./default-terms";
 import { TBA_LABEL } from "./session-enums";
 import { honorariumVars, readHonorarium } from "./reimbursement/constants";
+import { askedProfileItems, profileFormAsksVars } from "./speaker-profile/constants";
 
 export interface SpeakerAgreementTemplateMeta {
   url: string;
@@ -192,6 +193,11 @@ export interface SpeakerEmailContext {
   // 2026). Empty for people who run no session.
   moderatorDetails: string;
   moderatorDetailsText: string;
+  // What THIS speaker's profile form asks for, as a list (the organiser's
+  // choice for the event, or for this speaker): {{profileFormAsks}} in any
+  // email to a speaker, beside {{profileFormLink}}.
+  profileFormAsks: string;
+  profileFormAsksText: string;
 }
 
 interface SpeakerEmailContextRow {
@@ -205,6 +211,8 @@ interface SpeakerEmailContextRow {
     country: string | null;
     honorariumAmount: unknown;
     honorariumCurrency: string | null;
+    /** The speaker's own choice of what their profile form asks for; null means the event's. */
+    profileFormItems: unknown;
     sessions: Array<{
       role: string;
       customRoleKey?: string | null;
@@ -253,6 +261,8 @@ interface SpeakerEmailContextRow {
     venue: string | null;
     address: string | null;
     city: string | null;
+    /** Read only for what the profile form asks for (`settings.speakerProfile.items`). */
+    settings: unknown;
     organization: { name: string };
   };
   /** The organisation's session roles, for the {role} token's names (session-roles.ts). */
@@ -273,6 +283,7 @@ async function loadSpeakerEmailRow(eventId: string, speakerId: string): Promise<
         country: true,
         honorariumAmount: true,
         honorariumCurrency: true,
+        profileFormItems: true,
         sessions: {
           select: {
             role: true,
@@ -345,6 +356,8 @@ async function loadSpeakerEmailRow(eventId: string, speakerId: string): Promise<
         venue: true,
         address: true,
         city: true,
+        // Only for what the profile form asks for ({{profileFormAsks}}).
+        settings: true,
         // settings only to read the session roles below; never passed on.
         organization: { select: { name: true, settings: true } },
       },
@@ -793,6 +806,7 @@ export async function buildSpeakerEmailContext(
     presentationDetailsText: presentation.text,
     moderatorDetails: moderator.html,
     moderatorDetailsText: moderator.text,
+    ...profileFormAsksVars(askedProfileItems({ eventSettings: event.settings, speakerItems: speaker.profileFormItems })),
   };
 }
 

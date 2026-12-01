@@ -34,6 +34,8 @@ const ctx: SpeakerEmailContext = {
   presentationDetailsText: "Session: Opening Keynote",
   moderatorDetails: "<div>run-sheet</div>",
   moderatorDetailsText: "Session: Panel",
+  profileFormAsks: "",
+  profileFormAsksText: "",
 };
 
 describe("mergeAgreementHtml", () => {

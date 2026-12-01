@@ -22,7 +22,7 @@ import { findUnresolvedTokens, normalizeTemplateTokens } from "@/lib/template-to
 /** The editor's Variables panel groups, in order. A token's group says what it is ABOUT; `audiences` says who a send sets it for. */
 const TOKEN_GROUPS = [
   { id: "everyone", label: "Every email", hint: "Filled whoever you send to." },
-  { id: "speakers", label: "Sent to speakers", hint: "Filled when the audience is speakers. For anyone else the blocks are empty, and a send naming the fee or the profile form link is refused." },
+  { id: "speakers", label: "Sent to speakers", hint: "Filled when the audience is speakers. For anyone else the blocks are empty, and a send naming the fee or the profile form (its link or its list) is refused." },
   { id: "presenter", label: "Presenter agreement", hint: "Sent to speakers or abstract authors; empty for anyone who has already accepted it." },
   {
     id: "authors",
@@ -96,6 +96,8 @@ export const EMAIL_TOKEN_MAP = {
   honorariumAmount: speakersOnly("The fee amount alone"),
   honorariumCurrency: speakersOnly("The fee currency alone"),
   profileFormLink: speakersOnly("Their own link to the profile form (photo, bio and documents)"),
+  profileFormAsks: speakersOnly("What their profile form asks them for, as a list: only the items you chose"),
+  profileFormAsksText: { audiences: ["speakers"] },
 
   presenterAgreementAttachment: presenter("Invisible: attaches their personalised presenter agreement PDF"),
   presenterAgreementLink: presenter("Their link to review and accept the presenter agreement"),

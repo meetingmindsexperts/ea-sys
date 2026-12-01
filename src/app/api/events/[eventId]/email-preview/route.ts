@@ -314,6 +314,8 @@ export async function POST(req: Request, { params }: RouteParams) {
               honorarium: ctx.honorarium,
               honorariumAmount: ctx.honorariumAmount,
               honorariumCurrency: ctx.honorariumCurrency,
+              profileFormAsks: ctx.profileFormAsks,
+              profileFormAsksText: ctx.profileFormAsksText,
             }
           : {}),
       };
