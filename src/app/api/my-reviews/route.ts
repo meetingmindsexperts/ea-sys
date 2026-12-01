@@ -5,6 +5,9 @@ import { apiLogger } from "@/lib/logger";
 import { principalFromSession } from "@/lib/permissions/require-permission";
 import { inOwnLane } from "@/lib/tenant/event-tenant";
 import { REVIEWABLE_ABSTRACT_STATUSES, excludeOwnAbstracts, mustConfirmEmailToReview, type ReviewerIdentity } from "@/lib/abstract-reviewer-access";
+import { loadRegistrantScope } from "@/lib/registrant-access";
+import { resolveRequestOrgId } from "@/lib/tenant/resolver";
+import { loadPayeeAccountView } from "@/services/payee-profile-service";
 
 /**
  * Reviewer portal feed.
@@ -16,7 +19,8 @@ import { REVIEWABLE_ABSTRACT_STATUSES, excludeOwnAbstracts, mustConfirmEmailToRe
  *
  * Open to any signed-in account: the assignment is the whole rule, and
  * the role is not part of it (src/lib/abstract-reviewer-access.ts). A person's
- * own abstracts never appear. `?summary=1` answers only whether they have any
+ * own abstracts never appear. `?summary=1` also says whether My reimbursements
+ * has anything for them (`hasReimbursements`). It answers only whether they have any
  * of this and any abstract of their own, which decides the sidebar's links.
  *
  * For each abstract, reports the user's own submission status so the portal
@@ -46,6 +50,26 @@ async function hasReviewWork(user: ReviewerIdentity): Promise<boolean> {
   return !!assignment;
 }
 
+/**
+ * Whether My reimbursements has anything for this person, for the sidebar and
+ * the account menu (Dec 1, 2026). The page's own rule, asked of the same
+ * function the page's API asks, so the link and the page cannot disagree.
+ * Never fails the summary: the other links must not go because of this one.
+ */
+async function hasReimbursements(req: Request, userId: string, sessionTokenVersion: number | undefined): Promise<boolean> {
+  try {
+    const organizationId = await resolveRequestOrgId(req);
+    if (!organizationId) return false;
+    const scope = await loadRegistrantScope(userId, { sessionTokenVersion });
+    if (!scope) return false;
+    const view = await loadPayeeAccountView({ organizationId, userId, email: scope.email, confirmed: scope.confirmed });
+    return view.available;
+  } catch (err) {
+    apiLogger.error({ err, msg: "my-reviews:reimbursement-summary-failed", userId });
+    return false;
+  }
+}
+
 export async function GET(req: Request) {
   try {
     const session = await auth();
@@ -57,11 +81,12 @@ export async function GET(req: Request) {
     const userId = session.user.id;
     const identity = { id: userId, email: session.user.email };
     if (new URL(req.url).searchParams.get("summary") === "1") {
-      const [reviewWork, ownAbstract] = await Promise.all([
+      const [reviewWork, ownAbstract, reimbursements] = await Promise.all([
         hasReviewWork(identity),
         db.abstract.findFirst({ where: { speaker: { userId } }, select: { id: true } }),
+        hasReimbursements(req, userId, session.user.tokenVersion),
       ]);
-      return NextResponse.json({ hasReviewWork: reviewWork, hasAbstracts: !!ownAbstract });
+      return NextResponse.json({ hasReviewWork: reviewWork, hasAbstracts: !!ownAbstract, hasReimbursements: reimbursements });
     }
     // Nothing to read until the address is proven (abstract-reviewer-access.ts).
     const account = await db.user.findUnique({ where: { id: userId }, select: { role: true, emailConfirmedAt: true, tokenVersion: true } });

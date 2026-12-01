@@ -129,6 +129,44 @@ describe("the My Reviews entry follows the review work, not the role", () => {
   });
 });
 
+describe("My reimbursements follows a claim or details on file (Dec 1, 2026)", () => {
+  const names = (role: string, hasReimbursements?: boolean, hasAbstracts?: boolean) =>
+    computeSidebarNav({
+      user: { id: "u1", organizationId: null, role },
+      hrEnabled: false,
+      procurementEnabled: false,
+      crmEnabled: false,
+      isEventPage: false,
+      currentEvent: undefined,
+      submitterCtx: undefined,
+      hasReimbursements,
+      hasAbstracts,
+    }).baseNavigation.map((i) => i.name);
+
+  it("shows for each portal role only when they have one", () => {
+    for (const role of ["REGISTRANT", "SUBMITTER", "REVIEWER"]) {
+      expect(names(role, true), role).toContain("My reimbursements");
+      expect(names(role, false), role).not.toContain("My reimbursements");
+      expect(names(role), role).not.toContain("My reimbursements");
+    }
+  });
+
+  it("sits after My abstracts and before My details, and links to its own page", () => {
+    expect(names("REGISTRANT", true)).toEqual(["My events", "My certificates", "My reimbursements", "My details"]);
+    expect(names("SUBMITTER", true).slice(-3)).toEqual(["My abstracts", "My reimbursements", "My details"]);
+    const item = computeSidebarNav({
+      user: { id: "u1", organizationId: null, role: "REGISTRANT" },
+      hrEnabled: false, procurementEnabled: false, crmEnabled: false, isEventPage: false, currentEvent: undefined, submitterCtx: undefined,
+      hasReimbursements: true,
+    }).baseNavigation.find((i) => i.name === "My reimbursements");
+    expect(item?.href).toBe("/my-account/reimbursements");
+  });
+
+  it("staff keep their own sidebar: their way in is the account menu", () => {
+    expect(names("ADMIN", true)).not.toContain("My reimbursements");
+  });
+});
+
 describe("My abstracts follows the abstracts for a REVIEWER", () => {
   const sees = (hasAbstracts?: boolean) =>
     computeSidebarNav({

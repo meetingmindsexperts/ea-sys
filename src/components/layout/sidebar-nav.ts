@@ -9,6 +9,7 @@ import type React from "react";
 import {
   Activity,
   Award,
+  Banknote,
   BarChart3,
   BookUser,
   Bot,
@@ -252,6 +253,8 @@ export interface SidebarNavInput {
   hasReviewWork?: boolean;
   /** Has an abstract of their own: a REVIEWER can, on another event. */
   hasAbstracts?: boolean;
+  /** Has a reimbursement claim, or payment details on file from one (Dec 1, 2026). */
+  hasReimbursements?: boolean;
 }
 
 export interface SidebarNav {
@@ -270,6 +273,19 @@ const MY_CERTIFICATES: NavItem = { name: "My certificates", href: "/my-account/c
 const MY_DETAILS: NavItem = { name: "My details", href: "/my-account/details", icon: UserRound, areas: [] };
 /** Listed for submitters, the role that submits; the page works for anyone. */
 const MY_ABSTRACTS: NavItem = { name: "My abstracts", href: "/my-account/abstracts", icon: FileText, areas: [] };
+/** Listed only for a person with a claim or payment details on file; the page works for anyone. */
+const MY_REIMBURSEMENTS: NavItem = { name: "My reimbursements", href: "/my-account/reimbursements", icon: Banknote, areas: [] };
+
+/** A person's portal pages, in order: the two that depend on what they hold sit before My details. */
+function portalPages(holds: { abstracts: boolean; reimbursements: boolean }): NavItem[] {
+  return [
+    MY_EVENTS,
+    MY_CERTIFICATES,
+    ...(holds.abstracts ? [MY_ABSTRACTS] : []),
+    ...(holds.reimbursements ? [MY_REIMBURSEMENTS] : []),
+    MY_DETAILS,
+  ];
+}
 
 /**
  * Which item a path highlights: the longest href it sits under, so
@@ -319,12 +335,13 @@ function navForRole(input: SidebarNavInput): SidebarNav {
   // REGISTRANT: their own portal pages only (owner, Nov 9, 2026; until then
   // no sidebar at all, which left certificates findable only inside each
   // event's card).
-  if (isRegistrant) return { baseNavigation: [MY_EVENTS, MY_CERTIFICATES, MY_DETAILS], visibleEventSections: [] };
+  const reimbursements = input.hasReimbursements === true;
+  if (isRegistrant) return { baseNavigation: portalPages({ abstracts: false, reimbursements }), visibleEventSections: [] };
   if (isReviewer || isSubmitter) {
     // Their own registrations and certificates (Nov 4, 2026). Once a submitter
     // or reviewer went into Events there was no way back to their portal:
     // their sidebar held only Events. Staff reach it from the account menu.
-    const portal = isSubmitter || input.hasAbstracts ? [MY_EVENTS, MY_CERTIFICATES, MY_ABSTRACTS, MY_DETAILS] : [MY_EVENTS, MY_CERTIFICATES, MY_DETAILS];
+    const portal = portalPages({ abstracts: isSubmitter || input.hasAbstracts === true, reimbursements });
     const restrictedNavigation: NavItem[] = isReviewer
       ? [
           MY_REVIEWS,

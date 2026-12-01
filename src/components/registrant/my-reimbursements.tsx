@@ -1,14 +1,17 @@
 "use client";
 
 /**
- * Payment details on My details (Dec 1, 2026; docs/SPEAKER_REIMBURSEMENT.md §9).
+ * My reimbursements (/my-account/reimbursements, Dec 1, 2026;
+ * docs/SPEAKER_REIMBURSEMENT.md §9). Until the same day this was a section at
+ * the foot of My details, where nobody would look for it.
  *
- * A speaker's own passport and bank transfer details, kept from their last
- * reimbursement claim so the next one only needs a signature, plus the list of
- * their claims with the link to each form. Shown only to a speaker
- * (`/api/registrant/payee-profile` answers `available: false` for everyone
- * else and this renders nothing), and only once the account has proven it
- * owns its address: the details are kept under the address, not the account.
+ * A speaker's reimbursement claims with the link to each form, and their own
+ * passport and bank transfer details, kept from the last claim so the next one
+ * only needs a signature. The details are shown only once the account has
+ * proven it owns its address: they are kept under the address, not the
+ * account. Someone who is not a speaker (`/api/registrant/payee-profile`
+ * answers `available: false`) is told there is nothing here; the sidebar and
+ * the account menu link to this page only for a person it applies to.
  *
  * A save applies to the NEXT claim. A claim already submitted keeps what was
  * signed.
@@ -105,8 +108,8 @@ function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-export function PaymentDetailsCard() {
-  const { data: view } = useQuery<View>({
+export function MyReimbursements() {
+  const { data: view, isError } = useQuery<View>({
     queryKey: QUERY_KEY,
     queryFn: async () => {
       const res = await fetch("/api/registrant/payee-profile");
@@ -118,23 +121,31 @@ export function PaymentDetailsCard() {
     gcTime: 0,
   });
 
-  // Nothing for someone who is not a speaker, and nothing while loading or on
-  // an error: this section is an extra on a page that works without it.
-  if (!view || !view.available) return null;
+  if (isError) return <Notice>We could not load your reimbursements. Please refresh the page.</Notice>;
+  if (!view) {
+    return (
+      <div className="flex justify-center py-20" role="status" aria-label="Loading">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (!view.available) {
+    return <Notice>You have no reimbursement claims. When an event invites you to claim a fee or expenses, it shows here.</Notice>;
+  }
 
   return (
     <section className="space-y-3" aria-labelledby="payment-details-title">
-      <div>
-        <h2 id="payment-details-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-          <Banknote className="h-5 w-5 text-primary" aria-hidden /> Payment details
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          For your speaker reimbursement claims. We keep these from your last claim, so the next form only needs your signature.
-        </p>
-      </div>
       {view.confirmed ? (
         <>
           <ClaimsList claims={view.claims} />
+          <div className="pt-3">
+            <h2 id="payment-details-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <Banknote className="h-5 w-5 text-primary" aria-hidden /> Payment details
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              We keep these from your last claim, so the next form only needs your signature.
+            </p>
+          </div>
           {view.detailsUnavailable ? (
             <Card className="gap-0 py-0">
               <CardContent className="p-4 text-sm sm:p-6">
@@ -149,7 +160,7 @@ export function PaymentDetailsCard() {
       ) : (
         <Card className="gap-0 py-0">
           <CardContent className="space-y-3 p-4 text-sm sm:p-6">
-            <p>Confirm your email address to see and change your payment details.</p>
+            <p id="payment-details-title">Confirm your email address to see your claims and your payment details.</p>
             <ConfirmEmailNotice />
           </CardContent>
         </Card>
@@ -158,12 +169,20 @@ export function PaymentDetailsCard() {
   );
 }
 
+function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <Card>
+      <CardContent className="py-10 text-center text-sm text-muted-foreground">{children}</CardContent>
+    </Card>
+  );
+}
+
 function ClaimsList({ claims }: { claims: Claim[] }) {
   if (claims.length === 0) return null;
   return (
     <Card className="gap-0 py-0">
       <CardContent className="p-4 sm:p-6">
-        <h3 className="mb-3 border-b pb-2 text-sm font-semibold">Your reimbursement claims</h3>
+        <h2 className="mb-3 border-b pb-2 text-sm font-semibold">Your claims</h2>
         <ul className="divide-y">
           {claims.map((claim) => {
             const submitted = claim.status === "SUBMITTED";

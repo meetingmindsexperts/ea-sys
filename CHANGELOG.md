@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### My reimbursements: its own page, linked from the sidebar for the people it applies to (December 1, 2026)
+
+Owner: "show My reimbursements on the sidebar for those that have reimbursement applicable", and the claims and payment details move there from My details. `/my-account/reimbursements` holds a speaker's claims (with the link to each form) and their payment details; My details is personal details only again. The sidebar lists the page for a registrant, submitter or reviewer, and the account menu for everyone (staff have no portal pages in their sidebar), only when the person has a claim or details on file: the sidebar's existing summary call answers one more yes or no, by the page's own rule, and an error there never takes the other links away. Most speakers never sign in (1 of 86 claims belonged to one who had), so the emailed link stays the main way in.
+
 ### Reimbursements: passport numbers and bank details are encrypted where they are stored (December 1, 2026)
 
 Owner: "should we encrypt them?", then "go with the recommended ones". These two fields were plain text on every claim since July and on the new payee profiles, so every copy of the database carried them: the hourly dumps in the DR bucket, a read-only SQL session, every developer's local copy of production.

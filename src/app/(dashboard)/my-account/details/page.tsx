@@ -20,7 +20,6 @@ import { SpecialtySelect } from "@/components/ui/specialty-select";
 import { usePersonFieldRules, usePersonFieldLabel } from "@/hooks/use-person-fields";
 import { withPersonFieldRules } from "@/lib/person-field-check";
 import { PageHeader } from "@/components/ui/typography";
-import { PaymentDetailsCard } from "@/components/registrant/payment-details-card";
 
 /**
  * My Details (/my-account/details, Nov 9, 2026): the person's own details on
@@ -255,10 +254,6 @@ export default function MyDetailsPage() {
           </Button>
         </div>
       </form>
-
-      {/* A speaker's own passport and bank details for reimbursement claims.
-          Renders nothing for anyone who is not a speaker. */}
-      <PaymentDetailsCard />
     </div>
   );
 }

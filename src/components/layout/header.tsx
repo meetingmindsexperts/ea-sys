@@ -25,6 +25,7 @@ import {
   CalendarClock,
   KeyRound,
   UserRound,
+  Banknote,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,7 +48,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { signOutCallbackUrl } from "@/lib/sign-out-target";
 import { isTeamRole, receivesEventNotifications } from "@/lib/team-roles";
-import { useEvents, useEvent } from "@/hooks/use-api";
+import { useEvents, useEvent, useMyPortalSummary } from "@/hooks/use-api";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { MobileSidebar } from "@/components/layout/sidebar";
 import { EventSwitcher } from "@/components/layout/event-switcher";
@@ -221,6 +222,9 @@ export function roleLabelOf(role: string | null | undefined): string | null {
 
 export function Header() {
   const { data: session } = useSession();
+  // The same summary the sidebar asks for (one request, shared): whether My
+  // reimbursements applies to this person.
+  const { data: portalSummary } = useMyPortalSummary(!!session?.user);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -406,6 +410,17 @@ export function Header() {
                 My events
               </HoverLink>
             </DropdownMenuItem>
+            {/* A speaker's claims and payment details (Dec 1, 2026): only for
+                a person with a claim or details on file. Staff have no portal
+                pages in their sidebar, so this is their way in. */}
+            {portalSummary?.hasReimbursements && (
+              <DropdownMenuItem asChild>
+                <HoverLink href="/my-account/reimbursements" className="flex items-center">
+                  <Banknote className="mr-2 h-4 w-4" />
+                  My reimbursements
+                </HoverLink>
+              </DropdownMenuItem>
+            )}
             {/* Everyone's own details (Nov 9, 2026): the registration form's
                 questions on the account, and marketing consent. */}
             <DropdownMenuItem asChild>

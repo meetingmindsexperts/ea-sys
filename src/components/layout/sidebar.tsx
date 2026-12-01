@@ -114,6 +114,7 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
     submitterCtx,
     hasReviewWork: portalSummary?.hasReviewWork,
     hasAbstracts: portalSummary?.hasAbstracts,
+    hasReimbursements: portalSummary?.hasReimbursements,
   });
   const activeHref = activeNavHref(pathname, baseNavigation);
 

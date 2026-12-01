@@ -390,8 +390,16 @@ that reads or writes the table. Never import `db.payeeProfile` anywhere else.
   (`changes.savedDetails`). The claim keeps its own full snapshot, so the
   console, the CSV and the PDF are unchanged.
 
-**In My account (signed in).** The **Payment details** section on My details
-(`src/components/registrant/payment-details-card.tsx`,
+**In My account (signed in).** The **My reimbursements** page
+(`/my-account/reimbursements`, since Dec 1, 2026; for its first hours this was
+a section at the foot of My details, where nobody would look for it). The
+sidebar lists it for a REGISTRANT, SUBMITTER or REVIEWER, and the account menu
+for everyone (staff have no portal pages in their sidebar), but only for a
+person it applies to: the portal summary (`GET /api/my-reviews?summary=1`)
+answers `hasReimbursements` by asking the page's own rule
+(`loadPayeeAccountView(...).available`), so the link and the page cannot
+disagree. Opened by anyone else, the page says there is nothing here.
+(`src/components/registrant/my-reimbursements.tsx`,
 `GET/PUT /api/registrant/payee-profile`, `GET/POST .../passport`): the person's own
 details in full, editable, a passport copy to replace, and their claims with
 the link to each form. A save applies to the NEXT claim; a submitted claim

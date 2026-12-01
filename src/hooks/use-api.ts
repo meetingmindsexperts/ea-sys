@@ -372,11 +372,11 @@ export function useSubmitterContext(eventId: string) {
   });
 }
 
-/** What this person holds whatever their role: the sidebar's My Reviews and My abstracts links. */
+/** What this person holds whatever their role: the sidebar's My Reviews, My abstracts and My reimbursements links. */
 export function useMyPortalSummary(enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.myReviewSummary,
-    queryFn: () => fetchApi<{ hasReviewWork: boolean; hasAbstracts: boolean }>("/api/my-reviews?summary=1"),
+    queryFn: () => fetchApi<{ hasReviewWork: boolean; hasAbstracts: boolean; hasReimbursements?: boolean }>("/api/my-reviews?summary=1"),
     enabled,
   });
 }
