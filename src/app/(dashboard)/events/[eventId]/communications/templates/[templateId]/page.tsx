@@ -598,7 +598,7 @@ export default function EmailTemplateEditorPage() {
             <DialogTitle>Rename template</DialogTitle>
             <DialogDescription>
               The slug follows the name. Scheduled emails that use this template keep working; emails already sent stay in
-              the history under the old name.
+              the history as they were.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -610,7 +610,7 @@ export default function EmailTemplateEditorPage() {
               autoFocus
               onChange={(e) => setRenameValue(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && renameReady) void handleRename();
+                if (e.key === "Enter" && renameReady && !updateMutation.isPending) void handleRename();
               }}
             />
             <p className="text-xs text-muted-foreground">
@@ -620,7 +620,7 @@ export default function EmailTemplateEditorPage() {
                   {renameSlug === template.slug && " (unchanged)"}
                 </>
               ) : (
-                "The name needs at least one letter or digit."
+                "The name needs at least one English letter or digit: the slug is made from them."
               )}
             </p>
           </div>

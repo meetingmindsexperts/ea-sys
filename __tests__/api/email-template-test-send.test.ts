@@ -329,6 +329,12 @@ describe("PUT [templateId]: a changed name on a custom template is a rename", ()
     expect(res.status).toBe(200);
     expect(mockRename).not.toHaveBeenCalled();
     expect(mockDb.auditLog.create).not.toHaveBeenCalled();
+    // A custom template's name is written only by the rename: nothing to write here, spaces included.
+    const { data } = mockDb.emailTemplate.update.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(data).toEqual({ subject: "New subject" });
+    await PUT(putRequest({ name: "Faculty welcome  " }), { params });
+    expect(mockRename).not.toHaveBeenCalled();
+    expect((mockDb.emailTemplate.update.mock.calls[1][0] as { data: Record<string, unknown> }).data).toEqual({});
   });
 
   it("a built-in template's name is never a rename", async () => {
@@ -336,6 +342,8 @@ describe("PUT [templateId]: a changed name on a custom template is a rename", ()
     const res = await PUT(putRequest({ name: "Something else" }), { params });
     expect(res.status).toBe(200);
     expect(mockRename).not.toHaveBeenCalled();
+    // As before: its stored name is written (the list shows the built-in's own name whatever is stored).
+    expect((mockDb.emailTemplate.update.mock.calls[0][0] as { data: Record<string, unknown> }).data).toEqual({ name: "Something else" });
   });
 
   it.each([

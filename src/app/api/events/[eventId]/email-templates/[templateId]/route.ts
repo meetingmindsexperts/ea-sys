@@ -230,8 +230,9 @@ export async function PUT(req: Request, { params }: RouteParams) {
           textContent: textContent === null ? null : normalizeTemplateTokens(textContent),
         }),
         ...(isActive !== undefined && { isActive }),
-        // A rename wrote the name (trimmed) and the slug already.
-        ...(name !== undefined && !renaming && { name }),
+        // A custom template's name is written only by the rename above (with
+        // its slug); sent back unchanged, there is nothing to write.
+        ...(name !== undefined && !isCustomTemplateSlug(existing.slug) && { name }),
       },
     });
 

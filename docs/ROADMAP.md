@@ -59,6 +59,19 @@ From the review of `{{profileFormAsks}}` (7e65e2ddb, Dec 1, 2026):
 10. **LOW: the email's list names "presentation" where the server has presentation uploads switched off.** The form drops that item when `presentationsAvailable()` is false (`speaker-form/[token]/route.ts`); the list (`buildSpeakerEmailContext`, and the speaker page's own send before it) does not, so the email asks for an item the form does not show. Production has uploads on. Fix: one helper (asked items less an unavailable presentation) for the form route, the dedicated send and the context.
 11. **LOW: a block token typed into a subject line, or placed in a saved template's TEXT part, goes out as markup**: `{{profileFormAsks}}` as `<ul ...>`, as `{{presentationDetails}}` does. A copy of a built-in template is fine (its text part uses the `...Text` form). Fix: both senders pass `renderAndWrap` the text form for the subject and the text part, as the bulk pipeline does for `{{recordingBlock}}`.
 
+## Renaming a custom email template: what the Dec 1 review left (recorded Dec 1, 2026): not started
+
+From the review of 66a9fc2ed (`renameCustomEmailTemplate`). All LOW.
+
+1. **A rename that commits while the worker is setting up a send of that template fails that send.** The worker reads a row's `filters` once (`scheduled-emails-worker.ts`), then loads the template by the old slug; the row goes FAILED. The row itself was moved, so Retry works, and nothing is sent wrongly. Fix: re-read `filters` after the claim.
+2. **A new or renamed template can take a slug that a waiting scheduled send still names**, left behind when its own template was deleted (delete cancels nothing), and that send then goes out with the other template's text. Older than the rename, through New template. Fix: refuse a create or rename onto a slug a PENDING or FAILED send of the event names, or cancel a template's waiting sends when it is deleted.
+3. **The RSVP invitation batch resumes by slug** (`rsvp-campaigns/[campaignId]/invites/send`): a batch that died part way, a rename within its ten minutes, and a retry would mail again those already mailed. Unlikely.
+4. **A screen left open on the old slug** (the send dialog, a registration or speaker sheet in another tab) is told the template "was not found or is inactive". Nothing is sent or stored.
+5. **The update that follows a rename in the same PUT is not guarded**: if the template is deleted in between, the rename has happened and the request answers 500. Only an API client sends a name together with content.
+6. **The assistant's `update_email_template` changes a name alone, never the slug**, and only together with a subject or body. Owner's call whether it should rename as the editor does.
+7. **The email history lists a renamed template's per-person sends under two slugs** in its template filter (old and new). Bulk sends of a saved template were always logged as "bulk-template".
+8. **Two custom templates can show the same name** when one's slug never matched its name (a copy, or a name set by the assistant): the rename checks the slug, not the name.
+
 ## Image resizer: what the Dec 1 review left (recorded Dec 1, 2026): not started
 
 From the review of 4ae479ad7 (`images.remotePatterns` narrowed to our own folder on EventsAir and our own `/uploads/`). The package update (Next.js 16.4.6, which brings the fixed image library) is the real fix for what the resizer decodes; these narrow who can feed it.

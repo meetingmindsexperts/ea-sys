@@ -218,17 +218,22 @@ export async function renameCustomEmailTemplate(args: {
     return refuse("SYSTEM_TEMPLATE", "A built-in template keeps its name. Duplicate it to make one you can name.", { slug: existing.slug });
   }
   const slug = slugifyTemplateName(name);
-  if (!slug) return refuse("INVALID_NAME", "The name must contain at least one letter or digit.");
+  if (!slug) return refuse("INVALID_NAME", "The name needs at least one English letter or digit: the slug is made from them.");
   if (!isCustomTemplateSlug(slug)) {
     return refuse("SLUG_RESERVED", "That name belongs to a built-in template. Please choose a different name.", { slug });
   }
 
   const previous = { name: existing.name, slug: existing.slug };
+  const changedMeanwhile = () => refuse("CHANGED_MEANWHILE", "This template was changed by someone else just now. Reload the page and try again.");
   if (slug === existing.slug) {
-    // The same key: only the label changes.
-    const template = name === existing.name ? existing : await db.emailTemplate.update({ where: { id: templateId }, data: { name } });
+    // The same key: only the label changes. Guarded like the full rename, so
+    // it cannot write a name over a slug another rename has just moved.
+    if (name !== existing.name) {
+      const claim = await db.emailTemplate.updateMany({ where: { id: templateId, eventId, slug: existing.slug }, data: { name } });
+      if (claim.count === 0) return changedMeanwhile();
+    }
     apiLogger.info({ msg: "email-template-rename:name-only", eventId, templateId, slug });
-    return { ok: true, template, previous, slugChanged: false, scheduledMoved: 0, scheduledWaiting: 0 };
+    return { ok: true, template: { ...existing, name }, previous, slugChanged: false, scheduledMoved: 0, scheduledWaiting: 0 };
   }
 
   const taken = await db.emailTemplate.findUnique({ where: { eventId_slug: { eventId, slug } }, select: { id: true } });
@@ -253,8 +258,9 @@ export async function renameCustomEmailTemplate(args: {
         scheduledMoved: scheduled.length,
         scheduledWaiting: scheduled.filter((r) => r.status === "PENDING" || r.status === "PROCESSING").length,
       };
-    });
-    if (!moved) return refuse("CHANGED_MEANWHILE", "This template was changed by someone else just now. Reload the page and try again.");
+      // Every bulk send is a scheduled row, so a much-used template has many: room beyond the 5 second default.
+    }, { timeout: 20_000 });
+    if (!moved) return changedMeanwhile();
     apiLogger.info({ msg: "email-template-rename:renamed", eventId, templateId, from: existing.slug, to: slug, ...moved });
     return { ok: true, template: { ...existing, name, slug }, previous, slugChanged: true, ...moved };
   } catch (err) {

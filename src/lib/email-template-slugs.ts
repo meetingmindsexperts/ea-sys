@@ -18,9 +18,11 @@ export const EMAIL_TEMPLATE_SLUG_MAX = 100;
 
 /**
  * THE rule for turning a custom template's name into its slug: lower case,
- * every run of anything but a letter or digit to one hyphen, trimmed. The New
- * template dialog, a duplicate and a rename all call it (the server again,
- * whatever the page sent), so the slug a page shows is the slug that is saved.
+ * every run of anything but an English letter or a digit to one hyphen,
+ * trimmed, at most 100 characters. The New template dialog, a duplicate and a
+ * rename all call it, so the slug a page shows is the slug that is saved (a
+ * rename and a duplicate derive it again on the server; a create stores the
+ * slug the page sent, checked against the slug format).
  */
 export function slugifyTemplateName(name: string): string {
   return name
@@ -28,7 +30,9 @@ export function slugifyTemplateName(name: string): string {
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, EMAIL_TEMPLATE_SLUG_MAX);
+    .slice(0, EMAIL_TEMPLATE_SLUG_MAX)
+    // The cut can land on a hyphen.
+    .replace(/-+$/, "");
 }
 
 /**
