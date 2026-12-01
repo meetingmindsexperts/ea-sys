@@ -192,10 +192,9 @@ export function CrmDealFormFields({
   /** Create-only extras (the Stage select) — rendered beside Expected close. */
   extraField?: ReactNode;
   /**
-   * 1 = the stacked layout (the narrow create dialog); 2 = a responsive
-   * two-column grid for the wide inline edit form, so the right half of the
-   * card isn't wasted. Not viewport-`sm:`-driven by default because the create
-   * dialog is narrow on a wide screen — the caller opts in.
+   * 1 = the stacked layout; 2 = a responsive two-column grid, used by the
+   * wide inline edit form and the New deal dialog (Dec 1, 2026). The caller
+   * opts in, because only the caller knows how wide its container is.
    */
   columns?: 1 | 2;
 }) {
@@ -367,9 +366,9 @@ export function CrmDealFormFields({
   );
 
   if (two) {
-    // Wide inline edit: two columns that collapse to one on a narrow viewport.
-    // Name + Tags span the full width; the compact fields pair up. `extraField`
-    // (Stage) is create-only, so in edit it's absent and the grid auto-flows.
+    // Two columns that collapse to one on a narrow viewport. Name + Tags span
+    // the full width; the compact fields pair up. `extraField` (Stage, create
+    // only) pairs with Expected close; in edit it is absent and the grid auto-flows.
     return (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">{nameField}</div>
