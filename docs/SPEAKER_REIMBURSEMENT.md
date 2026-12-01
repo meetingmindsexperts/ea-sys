@@ -341,8 +341,17 @@ that reads or writes the table. Never import `db.payeeProfile` anywhere else.
   (`src/lib/reimbursement/saved-details.ts`: names in full, the passport number
   as its last 3 characters, the account as its last 4, never more than half of
   a short number). The link is emailed and gets forwarded, so the numbers never
-  reach the page. A claim that was saved and reopened starts from its own
-  answers, as before.
+  reach the page.
+- **Never back to the link either** (review of ba1a91f6c). The claim records
+  which parts it took from the file (`SpeakerReimbursement.identityFromFile`,
+  `bankFromFile`). A SUBMITTED claim's `GET` sends no passport number,
+  nationality or bank details at all (the page shows no form then). A claim
+  staff REOPEN prefills what was typed on it, as before, and offers a part it
+  took from the file masked again. Before this, a link holder could submit
+  with "use these" and read the full numbers back from the next `GET`.
+- Which parts a claim may take is one rule, `savedPartsOffered`: a part not
+  yet typed into the claim, or one it took from the file before; nothing once
+  submitted.
 - The form shows "Passport details on file" and "Bank details on file", each
   with **Change**, which brings the empty fields back. The parts are
   independent: `useSavedIdentity` and `useSavedBank` on the `POST`, and a part
@@ -350,13 +359,20 @@ that reads or writes the table. Never import `db.payeeProfile` anywhere else.
 - The `POST` asks the SAME function the `GET` asked (`loadSavedDetailsForClaim`),
   so a submit can never use what the form did not offer; asking for a part that
   is not on file is 409 `SAVED_DETAILS_UNAVAILABLE` and the form falls back to
-  the empty fields.
+  the empty fields. The form also says WHICH details it showed
+  (`savedDetailsVersion`, the summary's `updatedAt`): if the file changed
+  since, the submit is 409 `SAVED_DETAILS_CHANGED`, because the person agreed
+  to "account ending 4321" and not to whatever is on file now.
 - **Only for the same person.** One address is sometimes used for two people
   (an assistant's mailbox: on production 4 of 52 addresses with more than one
   speaker record carried different surnames). Details are offered only when a
-  name of three letters or more is shared between the speaker and the name on
-  file (`savedNameMatchesSpeaker`); otherwise nothing is offered and
-  `payee-profile:name-mismatch-not-offered` is logged.
+  given name AND a family name of the speaker are both found in the name on
+  file (`savedNameMatchesSpeaker`; particles such as "al", "van", "de" and
+  titles never count, and "Al-Hashmi" equals "ALHASHMI"). One shared word is
+  not enough: two doctors on one mailbox who share a given name are two people.
+  A name the rule cannot read (an initial only, a non-Latin script) is refused,
+  which costs that person the full form and nothing else. Nothing offered is
+  logged as `payee-profile:name-mismatch-not-offered` (info).
 - **The passport copy.** A claim using the passport on file gets its OWN copy
   of the file as a `PASSPORT` document (`attachSavedPassportToClaim`), attached
   BEFORE the claim is taken, so finance finds the passport on the claim as on
@@ -366,7 +382,10 @@ that reads or writes the table. Never import `db.payeeProfile` anywhere else.
 - **What is kept.** After a claim is submitted, `savePayeeProfileFromClaim`
   writes the profile from it. It never fails the claim (the claim is already
   committed; a failure is logged). A passport uploaded ON the claim replaces
-  the copy on file; a reused one is left alone.
+  the copy on file; a reused one is left alone. A REOPENED claim sent in again
+  carries details as old as the claim, so it corrects only a profile it wrote
+  itself: one written since by a newer claim or by the person is left alone
+  (`payee-profile:kept-newer-details`).
 - The submit audit row says which parts came from the file
   (`changes.savedDetails`). The claim keeps its own full snapshot, so the
   console, the CSV and the PDF are unchanged.
@@ -386,6 +405,8 @@ keeps what was signed. Rules:
 - Shown only to a speaker (a profile, or a speaker record on the address);
   everyone else gets `available: false` and the page shows nothing.
 - The passport copy is never served back: the page is told its name.
+- Saving a DIFFERENT passport number takes the copy of the old passport off the
+  file (the page asks for the new one), so the next claim never attaches it.
 - A change writes an audit row (`PAYEE_PROFILE`, `UPDATE`) naming the FIELDS
   that changed, never a value. Logs carry no value either.
 - The organisation comes from the host (`resolveRequestOrgId`). Production's
@@ -404,7 +425,9 @@ docker exec ea-sys-worker npx tsx scripts/backfill-payee-profiles.ts          # 
 docker exec ea-sys-worker npx tsx scripts/backfill-payee-profiles.ts --write  # apply
 ```
 
-It never overwrites a profile, and prints counts and claim ids only.
+It never overwrites a profile, keys each one by the address the link went to
+(`Speaker.email`, never the claim's own snapshot, which a speaker could retype
+before Sep 2, 2026), and prints counts and claim ids only.
 
 Tests: `__tests__/lib/reimbursement-saved-details.test.ts` (masking, the name
 rule, the submit schema), `__tests__/services/payee-profile-service.test.ts`,

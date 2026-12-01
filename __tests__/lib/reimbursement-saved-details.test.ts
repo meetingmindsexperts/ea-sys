@@ -101,6 +101,8 @@ describe("savedNameMatchesSpeaker", () => {
     expect(savedNameMatchesSpeaker(jane, "DOE JANE MARY")).toBe(true);
     expect(savedNameMatchesSpeaker({ firstName: "José", lastName: "Núñez" }, "NUNEZ GARCIA, JOSE")).toBe(true);
     expect(savedNameMatchesSpeaker({ firstName: "Ahmed", lastName: "Al-Hashmi" }, "AHMED MOHAMED ALHASHMI")).toBe(true);
+    expect(savedNameMatchesSpeaker({ firstName: "Ahmed", lastName: "Alhashmi" }, "AHMED AL HASHMI")).toBe(true);
+    expect(savedNameMatchesSpeaker({ firstName: "Wei", lastName: "Li" }, "LI WEI")).toBe(true);
   });
 
   it("refuses another person's details on the same address", () => {
@@ -109,8 +111,20 @@ describe("savedNameMatchesSpeaker", () => {
     expect(savedNameMatchesSpeaker(jane, "")).toBe(false);
   });
 
-  it("does not match on initials or two-letter particles", () => {
-    expect(savedNameMatchesSpeaker({ firstName: "A", lastName: "Al Li" }, "AL RASHID A")).toBe(false);
+  it("one shared word is not enough: a given name AND a family name must both be found (review of ba1a91f6c)", () => {
+    // Two doctors on one assistant's mailbox who share a given name.
+    expect(savedNameMatchesSpeaker({ firstName: "Mohamed", lastName: "Hassan" }, "MOHAMED ALI SALEH")).toBe(false);
+    // A given name that is the other person's family name.
+    expect(savedNameMatchesSpeaker({ firstName: "Ali", lastName: "Khan" }, "FATIMA ALI HUSSAIN")).toBe(false);
+    // Two people of one family.
+    expect(savedNameMatchesSpeaker({ firstName: "Sara", lastName: "Khan" }, "IMRAN KHAN")).toBe(false);
+  });
+
+  it("particles and titles never make a match, and a name it cannot read is refused", () => {
+    expect(savedNameMatchesSpeaker({ firstName: "Jan", lastName: "van der Berg" }, "PIET VAN DER MERWE")).toBe(false);
+    expect(savedNameMatchesSpeaker({ firstName: "Dr", lastName: "Doe" }, "DR JOHN DOE")).toBe(false);
+    expect(savedNameMatchesSpeaker({ firstName: "J.", lastName: "Doe" }, "JANE DOE")).toBe(false);
+    expect(savedNameMatchesSpeaker({ firstName: "محمد", lastName: "علي" }, "MOHAMED ALI")).toBe(false);
   });
 });
 

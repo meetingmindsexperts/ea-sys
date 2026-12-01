@@ -265,6 +265,10 @@ export const reimbursementSubmitInputSchema = reimbursementSubmitSchema
   .extend({
     useSavedIdentity: z.boolean().optional(),
     useSavedBank: z.boolean().optional(),
+    // Which details on file the form SHOWED (`savedDetails.updatedAt`). If
+    // they changed since, the submit is refused: the person agreed to
+    // "account ending 4321", not to whatever is on file now.
+    savedDetailsVersion: z.string().max(40).optional(),
     fullName: reimbursementSubmitSchema.shape.fullName.optional(),
     nationality: reimbursementSubmitSchema.shape.nationality.optional(),
     passportNumber: reimbursementSubmitSchema.shape.passportNumber.optional(),

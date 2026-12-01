@@ -53,7 +53,7 @@ beforeEach(() => {
   mockScope.mockResolvedValue({ userId: "u1", email: "jane@example.com", confirmed: true });
   mockRateLimit.mockReturnValue({ allowed: true, retryAfterSeconds: 0 });
   mockService.loadPayeeAccountView.mockResolvedValue(confirmedView);
-  mockService.updatePayeeProfileFromAccount.mockResolvedValue({ ok: true, profileId: "pp1", created: false, changed: ["passportNumber"] });
+  mockService.updatePayeeProfileFromAccount.mockResolvedValue({ ok: true, profileId: "pp1", created: false, changed: ["passportNumber"], passportCopyRemoved: true });
   mockService.replacePayeePassportFromAccount.mockResolvedValue({ ok: true, passport: { filename: "p.pdf", updatedAt: "2026-12-01T00:00:00.000Z" } });
 });
 
@@ -89,7 +89,7 @@ describe("PUT /api/registrant/payee-profile", () => {
   it("saves the caller's own details under the database's address", async () => {
     const res = await PUT(put(details));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, changed: ["passportNumber"] });
+    expect(await res.json()).toEqual({ ok: true, changed: ["passportNumber"], passportCopyRemoved: true });
     expect(mockService.updatePayeeProfileFromAccount).toHaveBeenCalledWith({
       organizationId: "org1",
       email: "jane@example.com",

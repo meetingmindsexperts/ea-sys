@@ -77,7 +77,9 @@ async function backfillOrganization(organizationId: string, write: boolean) {
     orderBy: { submittedAt: "desc" },
     select: {
       id: true,
-      email: true,
+      // The address the link went to. Never the claim's own snapshot: before
+      // Sep 2, 2026 the speaker could retype that one.
+      speaker: { select: { email: true } },
       fullName: true,
       nationality: true,
       passportNumber: true,
@@ -91,7 +93,7 @@ async function backfillOrganization(organizationId: string, write: boolean) {
       },
     },
   });
-  const plan = planBackfill(claims);
+  const plan = planBackfill(claims.map(({ speaker, ...claim }) => ({ ...claim, email: speaker.email })));
   const counts = { created: 0, withPassport: 0, existing: 0, failed: [] as string[] };
   for (const claim of plan.use) {
     const email = claim.email as string;
@@ -114,6 +116,8 @@ async function backfillOrganization(organizationId: string, write: boolean) {
       country: claim.country?.trim() ?? "",
       bankDetails: claim.bankDetails as Prisma.InputJsonValue,
       newPassport: claim.documents[0] ?? null,
+      // Only ever reached for an address with no profile: nothing to protect.
+      resubmission: false,
     });
     if (!result.ok) {
       counts.failed.push(claim.id);

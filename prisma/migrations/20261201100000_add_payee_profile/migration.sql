@@ -7,10 +7,11 @@
 -- never sign in). A submitted claim writes it; nothing reads it until the new
 -- image runs.
 --
--- FULLY ADDITIVE AND IDEMPOTENT. One new table and its unique index; nothing
--- existing is altered, so the old container is never surprised during a
--- blue/green swap, and a rollback simply stops reading the table. Every
--- statement is IF NOT EXISTS; a re-run is a no-op.
+-- FULLY ADDITIVE AND IDEMPOTENT. One new table with its unique index, and two
+-- columns on SpeakerReimbursement that default to false, so the old container
+-- (which never names them) goes on writing claims during a blue/green swap,
+-- and a rollback simply stops reading them. Every statement is IF NOT EXISTS;
+-- a re-run is a no-op.
 
 SET lock_timeout = '10s';
 
@@ -36,3 +37,9 @@ CREATE TABLE IF NOT EXISTS "PayeeProfile" (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "PayeeProfile_organizationId_email_key" ON "PayeeProfile"("organizationId", "email");
+
+-- Which parts of a claim came from the profile, not from the form. A part
+-- marked here is never sent back to the form's link (review of ba1a91f6c).
+-- SpeakerReimbursement is a small table (under 100 rows on Dec 1, 2026).
+ALTER TABLE "SpeakerReimbursement" ADD COLUMN IF NOT EXISTS "identityFromFile" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "SpeakerReimbursement" ADD COLUMN IF NOT EXISTS "bankFromFile" BOOLEAN NOT NULL DEFAULT false;

@@ -26,6 +26,7 @@ import {
   loadPayeeAccountView,
   loadSavedDetailsForClaim,
   payeeEmailKey,
+  savedPartsOffered,
   replacePayeePassportFromAccount,
   savePayeeProfileFromClaim,
   updatePayeeProfileFromAccount,
@@ -61,6 +62,8 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 const speaker = { id: "spk1", email: " Jane@Example.com ", firstName: "Jane", lastName: "Doe" };
 const PASSPORT = { url: "/uploads/reimbursements/payee/org1/p.pdf", filename: "passport.pdf", mimeType: "application/pdf", size: 900 };
+/** A claim nobody has filled in yet. */
+const FRESH = { status: "PENDING", passportNumber: null, bankDetails: null, identityFromFile: false, bankFromFile: false };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -79,7 +82,7 @@ describe("payeeEmailKey", () => {
 describe("loadSavedDetailsForClaim", () => {
   it("looks the profile up by organisation and the lower-cased address the link went to", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(row());
-    await loadSavedDetailsForClaim({ organizationId: "org1", speaker });
+    await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH });
     expect(mockDb.payeeProfile.findUnique.mock.calls[0][0].where).toEqual({
       organizationId_email: { organizationId: "org1", email: "jane@example.com" },
     });
@@ -87,7 +90,7 @@ describe("loadSavedDetailsForClaim", () => {
 
   it("returns the masked summary for the form and the full values for the server", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(row());
-    const saved = await loadSavedDetailsForClaim({ organizationId: "org1", speaker });
+    const saved = await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH });
     expect(saved?.summary.identity).toEqual({ fullName: "JANE MARY DOE", nationality: "American", passportEnding: "567", passportCopyOnFile: true });
     expect(saved?.summary.bank).toEqual({ beneficiaryName: "Jane Doe", bankName: "Chase Bank", accountEnding: "5678" });
     expect(JSON.stringify(saved?.summary)).not.toContain("P1234567");
@@ -99,23 +102,23 @@ describe("loadSavedDetailsForClaim", () => {
 
   it("is null when there is no profile, or nothing usable on it", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(null);
-    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker })).toBeNull();
+    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH })).toBeNull();
     mockDb.payeeProfile.findUnique.mockResolvedValue(row({ fullName: null, bankDetails: null }));
-    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker })).toBeNull();
+    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH })).toBeNull();
   });
 
   it("offers nothing to a differently named speaker on the same address, and says so in the log", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(row());
     const other = { id: "spk2", email: "jane@example.com", firstName: "Mohamed", lastName: "Hassan" };
-    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker: other })).toBeNull();
-    expect(mockLogger.warn).toHaveBeenCalledWith(
+    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker: other, claim: FRESH })).toBeNull();
+    expect(mockLogger.info).toHaveBeenCalledWith(
       expect.objectContaining({ msg: "payee-profile:name-mismatch-not-offered", profileId: "pp1", speakerId: "spk2" }),
     );
   });
 
   it("matches a bank-only profile by the beneficiary's name", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(row({ fullName: null, passportNumber: null }));
-    const saved = await loadSavedDetailsForClaim({ organizationId: "org1", speaker });
+    const saved = await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH });
     expect(saved?.identity).toBeNull();
     expect(saved?.bank).not.toBeNull();
     // No passport details on file, so the copy is not offered either.
@@ -124,9 +127,40 @@ describe("loadSavedDetailsForClaim", () => {
 
   it("tells the form no copy is on file when the stored copy is incomplete", async () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue(row({ passportMimeType: null }));
-    const saved = await loadSavedDetailsForClaim({ organizationId: "org1", speaker });
+    const saved = await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH });
     expect(saved?.passport).toBeNull();
     expect(saved?.summary.identity?.passportCopyOnFile).toBe(false);
+  });
+});
+
+describe("which parts a claim may take from the file (review of ba1a91f6c)", () => {
+  const typed = { ...FRESH, passportNumber: "P999", bankDetails: { bankName: "X" } };
+
+  it("a claim not yet filled in may take both; a submitted claim nothing", () => {
+    expect(savedPartsOffered(FRESH)).toEqual({ identity: true, bank: true });
+    expect(savedPartsOffered({ ...FRESH, status: "SUBMITTED" })).toEqual({ identity: false, bank: false });
+  });
+
+  it("a reopened claim may take again only the part it took from the file before", () => {
+    expect(savedPartsOffered(typed)).toEqual({ identity: false, bank: false });
+    expect(savedPartsOffered({ ...typed, identityFromFile: true })).toEqual({ identity: true, bank: false });
+    expect(savedPartsOffered({ ...typed, bankFromFile: true })).toEqual({ identity: false, bank: true });
+  });
+
+  it("the service gives only the offered part, in the values AND in the summary the form is shown", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue(row());
+    const saved = await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: { ...typed, bankFromFile: true } });
+    expect(saved?.identity).toBeNull();
+    expect(saved?.passport).toBeNull();
+    expect(saved?.summary.identity).toBeNull();
+    expect(saved?.bank).not.toBeNull();
+    expect(saved?.summary.bank).toEqual({ beneficiaryName: "Jane Doe", bankName: "Chase Bank", accountEnding: "5678" });
+  });
+
+  it("does not even read the profile for a claim that may use none of it", async () => {
+    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: typed })).toBeNull();
+    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: { ...FRESH, status: "SUBMITTED" } })).toBeNull();
+    expect(mockDb.payeeProfile.findUnique).not.toHaveBeenCalled();
   });
 });
 
@@ -189,6 +223,7 @@ describe("savePayeeProfileFromClaim", () => {
     country: "United States",
     bankDetails: BANK,
     newPassport: null,
+    resubmission: false,
   };
   const claimPassport = { url: "/uploads/reimbursements/evt1/claim.pdf", filename: "new-passport.pdf", mimeType: "application/pdf", size: 5 };
 
@@ -251,6 +286,29 @@ describe("savePayeeProfileFromClaim", () => {
     expect(mockLogger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "payee-profile:passport-copy-to-profile-failed" }));
     // An older copy beside a newer number would be wrong: it is removed.
     expect(mockStorage.deleteStoredFile).toHaveBeenCalledWith(PASSPORT.url, "/uploads/reimbursements/");
+  });
+
+  it("a reopened claim sent in again does not overwrite details written since by another claim or by the person", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ id: "pp1", passportUrl: PASSPORT.url, sourceReimbursementId: "newer-claim" });
+    const result = await savePayeeProfileFromClaim({ ...input, resubmission: true, newPassport: claimPassport });
+    expect(result).toEqual({ ok: true, profileId: "pp1", passportSaved: false, skipped: "NEWER_DETAILS_ON_FILE" });
+    expect(mockDb.payeeProfile.upsert).not.toHaveBeenCalled();
+    expect(mockStorage.uploadFile).not.toHaveBeenCalled();
+    expect(mockStorage.deleteStoredFile).not.toHaveBeenCalled();
+
+    // Written from My account (no source claim): left alone too.
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ id: "pp1", passportUrl: null, sourceReimbursementId: null });
+    expect(await savePayeeProfileFromClaim({ ...input, resubmission: true })).toMatchObject({ skipped: "NEWER_DETAILS_ON_FILE" });
+    expect(mockDb.payeeProfile.upsert).not.toHaveBeenCalled();
+  });
+
+  it("a reopened claim sent in again DOES correct a profile it wrote itself, or make one where there is none", async () => {
+    mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1", passportUrl: null });
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ id: "pp1", passportUrl: null, sourceReimbursementId: "reimb1" });
+    expect(await savePayeeProfileFromClaim({ ...input, resubmission: true })).toEqual({ ok: true, profileId: "pp1", passportSaved: false });
+    mockDb.payeeProfile.findUnique.mockResolvedValue(null);
+    expect(await savePayeeProfileFromClaim({ ...input, resubmission: true })).toMatchObject({ ok: true });
+    expect(mockDb.payeeProfile.upsert).toHaveBeenCalledTimes(2);
   });
 
   it("never throws: a failed write is an error value and a log line", async () => {
@@ -359,12 +417,31 @@ describe("updatePayeeProfileFromAccount", () => {
     mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1" });
 
     const result = await updatePayeeProfileFromAccount(input);
-    expect(result).toEqual({ ok: true, profileId: "pp1", created: false, changed: ["passportNumber"] });
+    expect(result).toEqual({ ok: true, profileId: "pp1", created: false, changed: ["passportNumber"], passportCopyRemoved: false });
     const call = mockDb.payeeProfile.upsert.mock.calls[0][0];
     expect(call.where).toEqual({ organizationId_email: { organizationId: "org1", email: "jane@example.com" } });
     expect(call.update).toMatchObject({ fullName: "JANE MARY DOE", passportNumber: "P7654321", country: null, bankDetails: BANK, updatedVia: "ACCOUNT", sourceReimbursementId: null });
     // The passport copy is not this door's to touch.
     expect(call.update).not.toHaveProperty("passportUrl");
+  });
+
+  it("a changed passport number takes the copy of the OLD passport off the file", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P1234567", country: null, bankDetails: BANK, passportUrl: PASSPORT.url });
+    mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1" });
+
+    const result = await updatePayeeProfileFromAccount(input);
+    expect(result.passportCopyRemoved).toBe(true);
+    expect(mockDb.payeeProfile.upsert.mock.calls[0][0].update).toMatchObject({ passportNumber: "P7654321", passportUrl: null, passportFilename: null, passportUpdatedAt: null });
+    expect(mockStorage.deleteStoredFile).toHaveBeenCalledWith(PASSPORT.url, "/uploads/reimbursements/");
+  });
+
+  it("an unchanged passport number keeps the copy on file", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue({ fullName: "X", nationality: "American", passportNumber: "P7654321", country: null, bankDetails: BANK, passportUrl: PASSPORT.url });
+    mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1" });
+
+    expect((await updatePayeeProfileFromAccount(input)).passportCopyRemoved).toBe(false);
+    expect(mockDb.payeeProfile.upsert.mock.calls[0][0].update).not.toHaveProperty("passportUrl");
+    expect(mockStorage.deleteStoredFile).not.toHaveBeenCalled();
   });
 
   it("audits and logs WHICH fields changed, never a value", async () => {

@@ -108,7 +108,7 @@ export async function PUT(req: Request) {
         details: parsed.data,
         ipAddress: getClientIp(req),
       });
-      return NextResponse.json({ ok: true, changed: saved.changed });
+      return NextResponse.json({ ok: true, changed: saved.changed, passportCopyRemoved: saved.passportCopyRemoved });
     });
   } catch (err) {
     apiLogger.error({ err, msg: "payee-profile:put-failed", userId });

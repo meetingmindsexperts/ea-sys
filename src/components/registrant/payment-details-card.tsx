@@ -220,7 +220,11 @@ function DetailsForm({ profile }: { profile: OwnProfile | null }) {
         toast.error(json?.error || "Could not save your payment details.");
         return;
       }
-      toast.success("Payment details saved", { description: "They will be offered on your next claim form." });
+      toast.success("Payment details saved", {
+        description: json?.passportCopyRemoved
+          ? "Your passport number changed, so please upload a copy of the new passport."
+          : "They will be offered on your next claim form.",
+      });
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     } catch (err) {
       console.error("payment-details:save-error", err);

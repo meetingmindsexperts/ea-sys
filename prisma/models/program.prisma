@@ -1176,6 +1176,13 @@ model SpeakerReimbursement {
   submittedAt DateTime?
   submittedIp String?
 
+  // Which parts of this claim were taken from the person's payee profile
+  // rather than typed on the form (Dec 1, 2026). The form's link was never
+  // shown those numbers, so a part marked here is NEVER sent back to it: a
+  // reopened claim offers it masked again (payee-profile-service.ts).
+  identityFromFile Boolean @default(false)
+  bankFromFile     Boolean @default(false)
+
   // Soft ref (no FK) to the staff user who created the invite — the audit
   // log is the authoritative trail, same pattern as RsvpInvite's soft refs.
   createdById String?

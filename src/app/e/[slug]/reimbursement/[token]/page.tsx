@@ -402,6 +402,9 @@ export default function ReimbursementFormPage() {
       ...otherFields,
       ...(identityFromFile ? { useSavedIdentity: true } : { fullName, nationality, passportNumber }),
       ...(bankFromFile ? { useSavedBank: true } : { bankDetails: bank }),
+      // Which details on file this page showed: the server refuses a submit
+      // if they changed since.
+      ...(identityFromFile || bankFromFile ? { savedDetailsVersion: data?.savedDetails?.updatedAt } : {}),
       roleAtEvent,
       // Expense lines only — the fee is injected server-side from the
       // organiser's figure, never sent from here.
@@ -440,6 +443,8 @@ export default function ReimbursementFormPage() {
           toast.error(
             `Please upload: ${json.missing.map((k: string) => documentKindLabel(k)).join(", ")}`,
           );
+        } else if (json?.code === "SAVED_DETAILS_CHANGED") {
+          toast.error(json.error);
         } else if (json?.code === "SAVED_DETAILS_UNAVAILABLE") {
           // The details on file changed or went while the form was open: the
           // empty fields come back and the person fills them in.
@@ -464,7 +469,7 @@ export default function ReimbursementFormPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [fields, rolePick, roleOther, claimLines, expenseLines, bank, signedName, declaration, missingDocs, slug, token, identityFromFile, bankFromFile]);
+  }, [fields, rolePick, roleOther, claimLines, expenseLines, bank, signedName, declaration, missingDocs, slug, token, identityFromFile, bankFromFile, data?.savedDetails?.updatedAt]);
 
   if (loading) {
     return (

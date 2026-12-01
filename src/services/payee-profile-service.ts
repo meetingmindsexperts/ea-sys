@@ -9,10 +9,13 @@
  *     Never by account: most speakers never sign in.
  *   - A claim may use details on file only for the same person
  *     (`loadSavedDetailsForClaim`: the address the link went to, and a name
- *     that matches the speaker). The form's GET and its POST both ask this one
- *     function, so a submit can never use what the form would not have offered.
+ *     that matches the speaker), and only for a part the claim has not had
+ *     typed into it. The form's GET and its POST both ask this one function,
+ *     so a submit can never use what the form would not have offered.
  *   - The full values go from the profile into the claim on the SERVER. A form
- *     link is given the masked summary only (src/lib/reimbursement/saved-details.ts).
+ *     link is given the masked summary only (src/lib/reimbursement/saved-details.ts),
+ *     and a part a claim took from the file is never sent back to the link
+ *     afterwards either (`identityFromFile` / `bankFromFile` on the claim).
  *   - The passport copy is the profile's OWN file. A claim that reuses it gets
  *     its own copy (`attachSavedPassportToClaim`), so deleting a claim never
  *     takes the profile's file, and deleting the profile never takes a claim's.
@@ -88,16 +91,42 @@ export interface SavedDetailsForClaim {
   country: string | null;
 }
 
+/** What of a claim decides which parts of the details on file it may use. */
+export interface ClaimForSavedDetails {
+  status: string;
+  passportNumber: string | null;
+  bankDetails: unknown;
+  identityFromFile: boolean;
+  bankFromFile: boolean;
+}
+
+/**
+ * Which parts a claim may take from the file: a part nobody has typed into
+ * this claim (a claim not yet filled in), or one this claim took from the
+ * file before (a reopened claim: the form's link never saw those numbers, so
+ * it is offered them masked again, not as a prefill). Nothing once submitted.
+ */
+export function savedPartsOffered(claim: ClaimForSavedDetails): { identity: boolean; bank: boolean } {
+  if (claim.status !== "PENDING") return { identity: false, bank: false };
+  return {
+    identity: claim.passportNumber == null || claim.identityFromFile,
+    bank: claim.bankDetails == null || claim.bankFromFile,
+  };
+}
+
 /**
  * THE question "may this claim use details on file", for the form's GET and
  * its POST alike. Null when there is no profile on the address the link went
- * to, when nothing on it is usable, or when the name on it is not this
- * speaker's (one address is sometimes used for two people).
+ * to, when nothing on it is usable for this claim, or when the name on it is
+ * not this speaker's (one address is sometimes used for two people).
  */
 export async function loadSavedDetailsForClaim(input: {
   organizationId: string;
   speaker: { id: string; email: string; firstName: string; lastName: string };
+  claim: ClaimForSavedDetails;
 }): Promise<SavedDetailsForClaim | null> {
+  const offered = savedPartsOffered(input.claim);
+  if (!offered.identity && !offered.bank) return null;
   const profile = await db.payeeProfile.findUnique({
     where: { organizationId_email: { organizationId: input.organizationId, email: payeeEmailKey(input.speaker.email) } },
     select: PROFILE_SELECT,
@@ -107,10 +136,11 @@ export async function loadSavedDetailsForClaim(input: {
   if (!summary) return null;
   const nameOnFile = summary.identity?.fullName ?? summary.bank?.beneficiaryName ?? null;
   if (!savedNameMatchesSpeaker(input.speaker, nameOnFile)) {
-    apiLogger.warn({ msg: "payee-profile:name-mismatch-not-offered", profileId: profile.id, speakerId: input.speaker.id });
+    // Not a refusal of anything asked: the person simply gets the full form.
+    apiLogger.info({ msg: "payee-profile:name-mismatch-not-offered", profileId: profile.id, speakerId: input.speaker.id });
     return null;
   }
-  const identity = summary.identity
+  const identity = summary.identity && offered.identity
     ? {
         fullName: summary.identity.fullName,
         nationality: summary.identity.nationality,
@@ -127,18 +157,16 @@ export async function loadSavedDetailsForClaim(input: {
           size: profile.passportSize ?? 0,
         }
       : null;
-  // The form is told a copy is on file only when this claim can really be given one.
+  const bank = offered.bank ? readSavedBankDetails(profile.bankDetails) : null;
+  if (!identity && !bank) return null;
+  // The form is shown only the parts this claim may use, and is told a copy
+  // is on file only when this claim can really be given one.
   const shown: SavedDetailsSummary = {
     ...summary,
-    identity: summary.identity && { ...summary.identity, passportCopyOnFile: Boolean(passport) },
+    identity: identity && summary.identity && { ...summary.identity, passportCopyOnFile: Boolean(passport) },
+    bank: bank && summary.bank,
   };
-  return {
-    summary: shown,
-    identity,
-    bank: readSavedBankDetails(profile.bankDetails),
-    passport,
-    country: profile.country?.trim() || null,
-  };
+  return { summary: shown, identity, bank, passport, country: profile.country?.trim() || null };
 }
 
 /** Whether details are on file for this address. For the one-off backfill, which never overwrites a profile. */
@@ -223,7 +251,7 @@ async function copyIntoProfile(organizationId: string, source: PassportFile): Pr
 }
 
 export type SavePayeeProfileResult =
-  | { ok: true; profileId: string; passportSaved: boolean }
+  | { ok: true; profileId: string; passportSaved: boolean; skipped?: "NEWER_DETAILS_ON_FILE" }
   | { ok: false; code: "UNKNOWN"; message: string };
 
 /**
@@ -235,6 +263,11 @@ export type SavePayeeProfileResult =
  * claim reused the one on file (which then stays as it is). When a new copy
  * cannot be saved, the profile is left with none: the passport details just
  * changed, and an older copy beside a newer number would be wrong.
+ *
+ * `resubmission`: the claim was submitted before, reopened by staff and sent
+ * in again. Its details are then as old as the claim, so they are kept only
+ * when this same claim wrote the profile last (a correction to it); a profile
+ * written since by a newer claim or by the person is left alone.
  */
 export async function savePayeeProfileFromClaim(input: {
   organizationId: string;
@@ -246,11 +279,19 @@ export async function savePayeeProfileFromClaim(input: {
   country: string;
   bankDetails: Prisma.InputJsonValue;
   newPassport: PassportFile | null;
+  resubmission: boolean;
 }): Promise<SavePayeeProfileResult> {
   const email = payeeEmailKey(input.email);
   const key = { organizationId_email: { organizationId: input.organizationId, email } };
   try {
-    const before = await db.payeeProfile.findUnique({ where: key, select: { passportUrl: true } });
+    const before = await db.payeeProfile.findUnique({
+      where: key,
+      select: { id: true, passportUrl: true, sourceReimbursementId: true },
+    });
+    if (input.resubmission && before && before.sourceReimbursementId !== input.reimbursementId) {
+      apiLogger.info({ msg: "payee-profile:kept-newer-details", profileId: before.id, reimbursementId: input.reimbursementId });
+      return { ok: true, profileId: before.id, passportSaved: false, skipped: "NEWER_DETAILS_ON_FILE" };
+    }
 
     let copied: PassportFile | null = null;
     if (input.newPassport) {
@@ -433,7 +474,14 @@ export async function loadPayeeAccountView(input: {
   };
 }
 
-export type UpdatePayeeProfileResult = { ok: true; profileId: string; created: boolean; changed: string[] };
+export type UpdatePayeeProfileResult = {
+  ok: true;
+  profileId: string;
+  created: boolean;
+  changed: string[];
+  /** The passport number changed, so the copy of the old passport was taken off the file. */
+  passportCopyRemoved: boolean;
+};
 
 /**
  * The person saves their own details from My account. The caller has already
@@ -458,22 +506,27 @@ export async function updatePayeeProfileFromAccount(input: {
   };
   const before = await db.payeeProfile.findUnique({
     where: key,
-    select: { fullName: true, nationality: true, passportNumber: true, country: true, bankDetails: true },
+    select: { fullName: true, nationality: true, passportNumber: true, country: true, bankDetails: true, passportUrl: true },
   });
   // The NAMES of what changed, for the log and the audit row. Never a value.
   const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
     (field) => JSON.stringify(before?.[field] ?? null) !== JSON.stringify(next[field]),
   );
+  // A different passport number is a different passport: the copy on file is
+  // of the old one, and the next claim must not attach it.
+  const staleCopy = before?.passportUrl && changed.includes("passportNumber") ? before.passportUrl : null;
+  const noCopy = { passportUrl: null, passportFilename: null, passportMimeType: null, passportSize: null, passportUpdatedAt: null };
   const details = { ...next, updatedVia: "ACCOUNT", sourceReimbursementId: null };
   const profile = await db.payeeProfile.upsert({
     where: key,
     create: { organizationId: input.organizationId, email, ...details },
-    update: details,
+    update: { ...details, ...(staleCopy ? noCopy : {}) },
     select: { id: true },
   });
+  if (staleCopy) await deleteStoredFile(staleCopy, UPLOAD_PREFIX.reimbursements);
   await recordAccountChange({ ...input, profileId: profile.id, changes: { fields: changed, created: !before } });
   apiLogger.info({ msg: "payee-profile:saved-from-account", profileId: profile.id, userId: input.userId, created: !before, changed });
-  return { ok: true, profileId: profile.id, created: !before, changed };
+  return { ok: true, profileId: profile.id, created: !before, changed, passportCopyRemoved: Boolean(staleCopy) };
 }
 
 export type ReplacePayeePassportResult =

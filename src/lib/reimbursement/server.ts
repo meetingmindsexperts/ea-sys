@@ -64,6 +64,8 @@ export async function loadReimbursementForSlug(req: Request, slug: string, token
       bankDetails: true,
       signedName: true,
       submittedAt: true,
+      identityFromFile: true,
+      bankFromFile: true,
       speaker: {
         select: {
           id: true,

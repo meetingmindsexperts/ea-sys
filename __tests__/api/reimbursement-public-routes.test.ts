@@ -112,6 +112,8 @@ function baseRow(over: Record<string, unknown> = {}) {
     bankDetails: null,
     signedName: null,
     submittedAt: null,
+    identityFromFile: false,
+    bankFromFile: false,
     speaker: {
       id: "spk1",
       title: "DR",
@@ -599,6 +601,7 @@ describe("details on file from an earlier claim (Dec 1, 2026)", () => {
     declarationAccepted: true,
     useSavedIdentity: true,
     useSavedBank: true,
+    savedDetailsVersion: SUMMARY.updatedAt,
   };
 
   it("GET gives an untouched claim the masked summary, and never the numbers", async () => {
@@ -607,9 +610,11 @@ describe("details on file from an earlier claim (Dec 1, 2026)", () => {
 
     const body = await (await GET(jsonReq(undefined), params())).json();
     expect(body.savedDetails).toEqual(SUMMARY);
+    // The claim itself goes to the service, which decides which parts it may use.
     expect(mockPayee.loadSavedDetailsForClaim).toHaveBeenCalledWith({
       organizationId: "org1",
       speaker: expect.objectContaining({ email: "jane@example.com" }),
+      claim: expect.objectContaining({ status: "PENDING", passportNumber: null, bankDetails: null, identityFromFile: false, bankFromFile: false }),
     });
     const sent = JSON.stringify(body);
     expect(sent).not.toContain("P1234567");
@@ -623,16 +628,59 @@ describe("details on file from an earlier claim (Dec 1, 2026)", () => {
     expect((await (await GET(jsonReq(undefined), params())).json()).prefill.country).toBe("Canada");
   });
 
-  it("GET offers nothing on a claim already filled in (a reopened one starts from its own answers) or submitted", async () => {
-    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile());
+  it("GET of a SUBMITTED claim sends none of its passport or bank details back to the link (review of ba1a91f6c, H1)", async () => {
+    // What a link holder gets by submitting with "use these" and reloading: nothing.
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(
+      freshClaim({
+        status: "SUBMITTED",
+        fullName: "JANE MARY DOE",
+        nationality: "American",
+        passportNumber: "P1234567",
+        bankDetails: { beneficiaryName: "Jane Doe", bankName: "Chase Bank", swift: "CHASUS33", accountNumber: "12345678" },
+        identityFromFile: true,
+        bankFromFile: true,
+      }),
+    );
+    const body = await (await GET(jsonReq(undefined), params())).json();
+    expect(body.prefill.passportNumber).toBe("");
+    expect(body.prefill.nationality).toBe("");
+    expect(body.prefill.bankDetails).toBeNull();
+    const sent = JSON.stringify(body);
+    expect(sent).not.toContain("P1234567");
+    expect(sent).not.toContain("12345678");
+    expect(sent).not.toContain("CHASUS33");
+  });
 
-    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim({ passportNumber: "P999", bankDetails: { bankName: "X" } }));
-    expect((await (await GET(jsonReq(undefined), params())).json()).savedDetails).toBeNull();
+  it("GET of a submitted claim withholds them even when the speaker TYPED them: the page shows no form then", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(
+      freshClaim({ status: "SUBMITTED", passportNumber: "P1234567", bankDetails: { bankName: "Chase Bank", accountNumber: "12345678" } }),
+    );
+    const sent = JSON.stringify(await (await GET(jsonReq(undefined), params())).json());
+    expect(sent).not.toContain("P1234567");
+    expect(sent).not.toContain("12345678");
+  });
 
-    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim({ status: "SUBMITTED" }));
-    expect((await (await GET(jsonReq(undefined), params())).json()).savedDetails).toBeNull();
+  it("GET of a REOPENED claim prefills what was typed on it, and never a part it took from the file", async () => {
+    const typedBank = { beneficiaryName: "Jane Doe", bankName: "Emirates NBD", swift: "EBILAEAD", accountNumber: "99887766" };
+    // Passport part came from the file, bank part was typed on this claim.
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(
+      freshClaim({ fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P1234567", bankDetails: typedBank, identityFromFile: true }),
+    );
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile({ bank: null, summary: { ...SUMMARY, bank: null } }));
 
-    expect(mockPayee.loadSavedDetailsForClaim).not.toHaveBeenCalled();
+    const body = await (await GET(jsonReq(undefined), params())).json();
+    expect(body.prefill.passportNumber).toBe("");
+    expect(body.prefill.bankDetails).toEqual(typedBank);
+    expect(body.savedDetails.identity.passportEnding).toBe("567");
+    expect(JSON.stringify(body)).not.toContain("P1234567");
+
+    // The other way round: bank from the file, passport typed.
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(
+      freshClaim({ passportNumber: "P7777777", bankDetails: typedBank, bankFromFile: true }),
+    );
+    const other = await (await GET(jsonReq(undefined), params())).json();
+    expect(other.prefill.passportNumber).toBe("P7777777");
+    expect(other.prefill.bankDetails).toBeNull();
   });
 
   it("POST with both parts from the file stores the profile's values, attaches the passport copy and needs no upload", async () => {
@@ -667,8 +715,35 @@ describe("details on file from an earlier claim (Dec 1, 2026)", () => {
       mockDb.speakerReimbursement.updateMany.mock.invocationCallOrder[0],
     );
     expect(mockDb.auditLog.create.mock.calls[0][0].data.changes.savedDetails).toEqual({ identity: true, bank: true });
+    // The claim remembers which parts came from the file: they are never sent back to the link.
+    expect(data).toMatchObject({ identityFromFile: true, bankFromFile: true });
     // Nothing new was uploaded, so the passport copy on file stays as it is.
-    expect(mockPayee.savePayeeProfileFromClaim).toHaveBeenCalledWith(expect.objectContaining({ newPassport: null }));
+    expect(mockPayee.savePayeeProfileFromClaim).toHaveBeenCalledWith(expect.objectContaining({ newPassport: null, resubmission: false }));
+  });
+
+  it("POST is refused when the details on file changed since the form showed them: 409 SAVED_DETAILS_CHANGED, nothing written", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim());
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile({ summary: { ...SUMMARY, updatedAt: "2026-07-07T00:00:00.000Z" } }));
+
+    const res = await POST(jsonReq(savedBody), params());
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("SAVED_DETAILS_CHANGED");
+    expect(mockPayee.attachSavedPassportToClaim).not.toHaveBeenCalled();
+    expect(mockDb.speakerReimbursement.updateMany).not.toHaveBeenCalled();
+
+    // A submit that names no version is refused the same way.
+    const { savedDetailsVersion: _version, ...unversioned } = savedBody;
+    void _version;
+    expect((await POST(jsonReq(unversioned), params())).status).toBe(409);
+    expect(mockDb.speakerReimbursement.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("POST of a reopened claim tells the profile it is a resubmission", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(baseRow({ submittedAt: new Date("2026-06-01T00:00:00.000Z") }));
+    mockDb.speakerReimbursement.updateMany.mockResolvedValue({ count: 1 });
+    expect((await POST(jsonReq(validBody), params())).status).toBe(200);
+    expect(mockPayee.savePayeeProfileFromClaim).toHaveBeenCalledWith(expect.objectContaining({ resubmission: true }));
+    expect(mockDb.speakerReimbursement.updateMany.mock.calls[0][0].data).toMatchObject({ identityFromFile: false, bankFromFile: false });
   });
 
   it("POST may take one part from the file and the other from the form", async () => {
@@ -769,6 +844,7 @@ describe("details on file from an earlier claim (Dec 1, 2026)", () => {
       country: "United States",
       bankDetails: expect.objectContaining({ bankName: "Chase Bank", accountNumber: "12345678", iban: null }),
       newPassport: own,
+      resubmission: false,
     });
     expect(mockDb.auditLog.create.mock.calls[0][0].data.changes.savedDetails).toEqual({ identity: false, bank: false });
   });

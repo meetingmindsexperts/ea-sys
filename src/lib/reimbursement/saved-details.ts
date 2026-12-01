@@ -66,23 +66,35 @@ export function readSavedBankDetails(value: unknown): BankDetails | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** Letters only, without accents, lower case: "Al-Hashmi" and "ALHASHMI" are one name. */
+/** Words that join a name without being one: never enough to say two names are the same. */
+const NAME_PARTICLES = new Set(["al", "el", "bin", "ibn", "abu", "abd", "de", "da", "di", "du", "la", "le", "van", "von", "der", "den", "dr", "mr", "mrs", "ms", "prof"]);
+
+/**
+ * The words of a name, for comparing: letters only, without accents, lower
+ * case, particles dropped, and a joined "al"/"el" taken off so "Al-Hashmi"
+ * and "ALHASHMI" are one name.
+ */
 function nameTokens(value: string): string[] {
   return value
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .split(/[^a-z]+/)
-    .filter((t) => t.length >= 3);
+    .filter((t) => t.length >= 2 && !NAME_PARTICLES.has(t))
+    .map((t) => t.replace(/^(al|el)(?=.{4,})/, ""));
 }
 
 /**
- * Whether details saved under an address plausibly belong to THIS speaker.
- * One address is sometimes used for two people (an assistant's mailbox: on
- * production, 4 of 52 addresses with more than one speaker record carried
- * different surnames), and their bank details must never be offered to each
- * other. One shared name of three letters or more is enough: a passport name
- * is longer and ordered differently from the name on the programme.
+ * Whether details saved under an address belong to THIS speaker. One address
+ * is sometimes used for two people (an assistant's mailbox: on production, 4
+ * of 52 addresses with more than one speaker record carried different
+ * surnames), and their bank details must never be offered to each other.
+ *
+ * A given name AND a family name must both be found in the name on file. One
+ * shared word is not enough (review of ba1a91f6c): two doctors on one mailbox
+ * who share a given name, or a family name, are two people. A name the rule
+ * cannot read (an initial only, a non-Latin script) is refused, which costs
+ * that person the full form and nothing else.
  */
 export function savedNameMatchesSpeaker(
   speaker: { firstName: string; lastName: string },
@@ -90,7 +102,8 @@ export function savedNameMatchesSpeaker(
 ): boolean {
   if (!savedFullName) return false;
   const saved = new Set(nameTokens(savedFullName));
-  return nameTokens(`${speaker.firstName} ${speaker.lastName}`).some((t) => saved.has(t));
+  const found = (name: string) => nameTokens(name).some((t) => saved.has(t));
+  return found(speaker.firstName) && found(speaker.lastName);
 }
 
 /** The summary a form may show, or null when nothing on file is usable. */

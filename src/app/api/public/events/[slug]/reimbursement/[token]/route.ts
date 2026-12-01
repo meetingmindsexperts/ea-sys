@@ -105,13 +105,20 @@ export async function GET(req: Request, { params }: RouteParams) {
       eventSettings: row.event.settings,
       speakerClaimItems: row.speaker.reimbursementClaimItems,
     });
-    // Details on file from an earlier claim are offered only on a claim not
-    // yet filled in. One that was saved and reopened starts from its own
-    // answers, as before.
-    const untouched = row.status === "PENDING" && row.bankDetails == null && row.passportNumber == null;
-    const saved = untouched
-      ? await loadSavedDetailsForClaim({ organizationId: row.event.organizationId, speaker: row.speaker })
-      : null;
+    // Details on file from an earlier claim: the service decides which parts
+    // this claim may use (a part not yet typed into it, or one it took from
+    // the file before), and the POST asks it the same question.
+    const saved = await loadSavedDetailsForClaim({
+      organizationId: row.event.organizationId,
+      speaker: row.speaker,
+      claim: row,
+    });
+    // What the link may be sent back of a claim's own answers (review of
+    // ba1a91f6c). A submitted claim shows no form, so nothing; and a part the
+    // claim took from the file was never typed on this link, so never that.
+    const locked = row.status === "SUBMITTED";
+    const withholdIdentity = locked || row.identityFromFile;
+    const withholdBank = locked || row.bankFromFile;
     return NextResponse.json({
       savedDetails: saved?.summary ?? null,
       event: {
@@ -149,8 +156,8 @@ export async function GET(req: Request, { params }: RouteParams) {
         // on the next submit rather than carried forward.
         email: row.speaker.email,
         phone: row.phone ?? row.speaker.phone ?? "",
-        nationality: row.nationality ?? "",
-        passportNumber: row.passportNumber ?? "",
+        nationality: locked ? "" : (row.nationality ?? ""),
+        passportNumber: withholdIdentity ? "" : (row.passportNumber ?? ""),
         roleAtEvent: row.roleAtEvent ?? "",
         // Expense lines only. A snapshot saved before the fee lock may
         // carry a speaker-typed SPEAKER_FEE line; the organiser's figure
@@ -160,7 +167,7 @@ export async function GET(req: Request, { params }: RouteParams) {
         claimLines: ((row.claimLines as ClaimLine[] | null) ?? []).filter(
           (l) => l.item !== "SPEAKER_FEE" && (allowedItems as readonly string[]).includes(l.item),
         ),
-        bankDetails: row.bankDetails ?? null,
+        bankDetails: withholdBank ? null : (row.bankDetails ?? null),
         signedName: row.signedName ?? "",
       },
       documents: row.documents,
@@ -298,8 +305,20 @@ export async function POST(req: Request, { params }: RouteParams) {
     // form's GET asks, so a submit can never use what the form did not offer.
     const saved =
       d.useSavedIdentity || d.useSavedBank
-        ? await loadSavedDetailsForClaim({ organizationId: row.event.organizationId, speaker: row.speaker })
+        ? await loadSavedDetailsForClaim({ organizationId: row.event.organizationId, speaker: row.speaker, claim: row })
         : null;
+    // The person agreed to the details the form SHOWED ("account ending
+    // 4321"). If the file changed since, they are asked again.
+    if (saved && d.savedDetailsVersion !== saved.summary.updatedAt) {
+      apiLogger.warn({ slug, reimbursementId: row.id, stage: "saved-details-changed" }, "reimbursement-public:saved-details-changed");
+      return NextResponse.json(
+        {
+          error: "The details we have on file changed since this page was opened. Please reload the page and check them.",
+          code: "SAVED_DETAILS_CHANGED",
+        },
+        { status: 409 },
+      );
+    }
     const identity = d.useSavedIdentity
       ? saved?.identity
       : { fullName: (d.fullName ?? "").trim(), nationality: (d.nationality ?? "").trim(), passportNumber: (d.passportNumber ?? "").trim() };
@@ -397,6 +416,9 @@ export async function POST(req: Request, { params }: RouteParams) {
         signedName: d.signedName.trim(),
         submittedAt: new Date(),
         submittedIp: ip,
+        // A part taken from the file is never sent back to this link.
+        identityFromFile: !!d.useSavedIdentity,
+        bankFromFile: !!d.useSavedBank,
       },
     });
     if (count === 0) {
@@ -447,6 +469,8 @@ export async function POST(req: Request, { params }: RouteParams) {
       country: d.country.trim(),
       bankDetails,
       newPassport: ownPassport,
+      // Submitted before and reopened: its details are as old as the claim.
+      resubmission: row.submittedAt != null,
     });
 
     const speakerDisplayName = identity.fullName;
