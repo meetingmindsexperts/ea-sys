@@ -304,7 +304,8 @@ function DealCard({
         statusAccent,
         // A small lift on hover, and a visible ring when the card is reached by keyboard.
         onOpen && "hover:border-primary/40 hover:shadow-md motion-safe:hover:-translate-y-0.5",
-        "has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-ring",
+        // Only the open button lights the card: the drag handle is a button too, and does nothing by keyboard.
+        "has-[[data-card-open]:focus-visible]:ring-2 has-[[data-card-open]:focus-visible]:ring-ring",
         isOverlay && "rotate-2 shadow-lg ring-1 ring-primary/20",
       )}
     >
@@ -312,6 +313,7 @@ function DealCard({
         {dragHandle}
         <button
           type="button"
+          data-card-open=""
           onClick={onOpen}
           className={cn("min-w-0 flex-1 text-left focus-visible:outline-none", onOpen && "cursor-pointer")}
           disabled={!onOpen}
