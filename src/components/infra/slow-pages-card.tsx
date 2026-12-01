@@ -48,7 +48,8 @@ function tone(seconds: number): string {
 
 /** 0.047 reads as "47 ms", 1.86 as "1.86 s": the unit a person would say. */
 export function secondsText(seconds: number): string {
-  if (seconds < 1) return `${Math.round(seconds * 1000)} ms`;
+  // 0.9996 would round to "1000 ms".
+  if (seconds < 0.9995) return `${Math.round(seconds * 1000)} ms`;
   return `${seconds.toFixed(2)} s`;
 }
 
@@ -60,10 +61,11 @@ export function SlowPagesCard() {
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  // `fresh`: the Reload button reads the log again; opening the page takes what the server kept.
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/infra/slow-pages");
+      const res = await fetch(`/api/admin/infra/slow-pages${fresh ? "?fresh=1" : ""}`);
       if (!res.ok) {
         // A failed fetch must not render as "nothing was slow".
         setData({ status: "error", info: null, error: `Request failed (${res.status})` });
@@ -95,7 +97,7 @@ export function SlowPagesCard() {
                 read {minutesAgo(info.generatedAt)}m ago
               </span>
             )}
-            <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => void load()} disabled={loading} aria-label="Reload the slowest pages">
+            <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => void load(true)} disabled={loading} aria-label="Reload the slowest pages">
               {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             </Button>
           </span>
@@ -125,7 +127,11 @@ export function SlowPagesCard() {
           </p>
         )}
 
-        {info && info.rows.length === 0 && (
+        {info && info.rows.length === 0 && info.partial && (
+          <p className="text-sm text-muted-foreground">The reading ran out of time before it had any figures. Reload to try again.</p>
+        )}
+
+        {info && info.rows.length === 0 && !info.partial && (
           <p className="text-sm text-emerald-600 flex items-center gap-1.5">
             <CheckCircle2 className="h-4 w-4" /> No page was asked for {info.minRequests} times or more in the last {info.windowHours} hours.
           </p>
@@ -163,11 +169,12 @@ export function SlowPagesCard() {
           </div>
         )}
 
-        {info && (
+        {info && info.rows.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            Ranked by the slow end: the time 19 requests in 20 beat. Usual is the middle request. Pages asked for
-            fewer than {info.minRequests}{" "}times are left out, and so are health checks, webhooks and the assistant&apos;s
-            stream. An id in an address is written {"{id}"}. Time is measured at the server, so a slow connection on the
+            Ranked by the slow end, the 95th percentile: about 19 requests in 20 were faster (for a page asked for only a
+            few times it is close to the worst). Usual is the middle request. Left out: pages asked for fewer than{" "}
+            {info.minRequests} times, health checks, webhooks, and the assistant and the help chat, which answer slowly by
+            nature. An id in an address is written {"{id}"}. Time is measured at the server, so a slow connection on the
             person&apos;s side adds to it.{info.partial ? " The reading ran out of time, so these figures may be incomplete." : ""}
           </p>
         )}

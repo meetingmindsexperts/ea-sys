@@ -42,17 +42,30 @@ describe("the query", () => {
     expect(SLOW_PAGES_QUERY).toContain("sort p95 desc");
   });
 
-  it("writes an id or a token as {id} and a public event's address as {event}", () => {
-    expect(SLOW_PAGES_QUERY).toContain('"/{id}"');
+  it("writes an id or a token as {id} in every segment after the first, and a public event's address as {event}", () => {
+    // Segments 2 to 6 each go through the same rule: one left raw would list a page once per event.
+    const rule = 'like /^\\/(c[a-z0-9]{20,30}|<token>)$/, "/{id}", coalesce(';
+    for (const n of [2, 3, 4, 5, 6]) expect(SLOW_PAGES_QUERY, `segment ${n}`).toContain(`if(s${n} ${rule}s${n}, ""))`);
     expect(SLOW_PAGES_QUERY).toContain('if(s1 = "/e", "/{event}"');
-    expect(SLOW_PAGES_QUERY).toContain("<token>");
+    expect(SLOW_PAGES_QUERY).toContain('if(s2 = "/public" and s3 = "/events", "/{event}"');
+    // What lies past the sixth segment is never written at all.
+    expect(SLOW_PAGES_QUERY).toContain('if(ispresent(s7), "/…", "")');
+  });
+
+  it("drops a line with no path before it can take a row", () => {
+    expect(SLOW_PAGES_QUERY).toContain("| filter ispresent(path) and path like /^\\//");
   });
 
   it("leaves out health checks, webhooks, the assistant's stream and the visit beacon", () => {
-    const filter = SLOW_PAGES_QUERY.split("\n").find((l) => l.startsWith("| filter path not like"));
-    for (const part of ["health", "api\\/health", "api\\/webhooks\\/", "api\\/mcp", "api\\/public\\/track"]) {
+    const filter = SLOW_PAGES_QUERY.split("\n").find((l) => l.startsWith("| filter path not like /^"));
+    for (const part of ["(health|", "worker\\/health", "api\\/health", "api\\/webhooks\\/", "api\\/mcp", "api\\/public\\/track"]) {
       expect(filter, part).toContain(part);
     }
+  });
+
+  it("leaves out what answers slowly by nature: the help chat's stream and an agent run", () => {
+    expect(SLOW_PAGES_QUERY).toContain("api\\/help-chat");
+    expect(SLOW_PAGES_QUERY).toContain("| filter path not like /\\/agent\\/execute$/");
   });
 });
 
@@ -78,7 +91,7 @@ describe("slowPagesFromResults", () => {
 describe("fetchSlowPages", () => {
   it("asks the timing log for the last 24 hours and says how much was scanned", async () => {
     runInsightsQuery.mockResolvedValue({ rows: [row({ method: "GET", page: "/events", requests: "170", median: "0.051", p95: "0.181", worst: "2.165", over_1s: "1" })], partial: false, bytesScanned: 6_308_360 });
-    const answer = await fetchSlowPages(NOW);
+    const answer = await fetchSlowPages({ now: NOW });
     expect(runInsightsQuery).toHaveBeenCalledWith({ logGroupName: SLOW_PAGES_LOG_GROUP, queryString: SLOW_PAGES_QUERY, startMs: NOW - 24 * 3600_000, endMs: NOW });
     expect(answer.status).toBe("ok");
     expect(answer.info).toMatchObject({ windowHours: 24, megabytesScanned: 6, partial: false, generatedAt: "2026-12-01T09:00:00.000Z" });
@@ -87,22 +100,50 @@ describe("fetchSlowPages", () => {
 
   it("keeps the answer for ten minutes, then asks again", async () => {
     runInsightsQuery.mockResolvedValue({ rows: [], partial: false, bytesScanned: 0 });
-    await fetchSlowPages(NOW);
-    await fetchSlowPages(NOW + 9 * 60_000);
+    await fetchSlowPages({ now: NOW });
+    await fetchSlowPages({ now: NOW + 9 * 60_000 });
     expect(runInsightsQuery).toHaveBeenCalledTimes(1);
-    await fetchSlowPages(NOW + 11 * 60_000);
+    await fetchSlowPages({ now: NOW + 11 * 60_000 });
     expect(runInsightsQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads again when asked fresh, whatever is kept", async () => {
+    runInsightsQuery.mockResolvedValue({ rows: [], partial: false, bytesScanned: 0 });
+    await fetchSlowPages({ now: NOW });
+    await fetchSlowPages({ now: NOW + 60_000, fresh: true });
+    expect(runInsightsQuery).toHaveBeenCalledTimes(2);
+  });
+
+  // Kept, the card went on saying "may not read the log" for ten minutes after
+  // the permission was granted (review of 3f78eb005).
+  it("never keeps a refusal or a failure: the next load asks again", async () => {
+    runInsightsQuery.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "AccessDeniedException" }));
+    expect((await fetchSlowPages({ now: NOW })).status).toBe("unconfigured");
+    runInsightsQuery.mockResolvedValueOnce({ rows: [], partial: false, bytesScanned: 0 });
+    expect((await fetchSlowPages({ now: NOW + 5_000 })).status).toBe("ok");
+    expect(runInsightsQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares one query between requests that arrive while it runs", async () => {
+    let finish: (v: unknown) => void = () => {};
+    runInsightsQuery.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const first = fetchSlowPages({ now: NOW });
+    const second = fetchSlowPages({ now: NOW });
+    finish({ rows: [], partial: false, bytesScanned: 0 });
+    expect((await first).status).toBe("ok");
+    expect(await second).toBe(await first);
+    expect(runInsightsQuery).toHaveBeenCalledTimes(1);
   });
 
   it("explains a log that is not in CloudWatch yet, and a role that may not read it, without an error", async () => {
     runInsightsQuery.mockRejectedValueOnce(Object.assign(new Error("no group"), { name: "ResourceNotFoundException" }));
-    const missing = await fetchSlowPages(NOW);
+    const missing = await fetchSlowPages({ now: NOW });
     expect(missing).toMatchObject({ status: "unconfigured", info: null });
     expect(missing.error).toMatch(/not in CloudWatch yet/);
 
     resetSlowPagesCache();
     runInsightsQuery.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "AccessDeniedException" }));
-    const denied = await fetchSlowPages(NOW);
+    const denied = await fetchSlowPages({ now: NOW });
     expect(denied).toMatchObject({ status: "unconfigured", info: null });
     expect(denied.error).toMatch(/logs-read-policy\.json/);
     expect(error).not.toHaveBeenCalled();
@@ -111,7 +152,7 @@ describe("fetchSlowPages", () => {
 
   it("answers an error, logged, when the query itself fails", async () => {
     runInsightsQuery.mockRejectedValue(new Error("CloudWatch query Failed"));
-    const answer = await fetchSlowPages(NOW);
+    const answer = await fetchSlowPages({ now: NOW });
     expect(answer).toMatchObject({ status: "error", info: null });
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ logGroupName: SLOW_PAGES_LOG_GROUP }), "infra-slow-pages:query-failed");
   });
@@ -121,6 +162,7 @@ describe("secondsText", () => {
   it("says milliseconds under a second and seconds from there", () => {
     expect(secondsText(0.047)).toBe("47 ms");
     expect(secondsText(0.9994)).toBe("999 ms");
+    expect(secondsText(0.9996)).toBe("1.00 s");
     expect(secondsText(1)).toBe("1.00 s");
     expect(secondsText(3.464)).toBe("3.46 s");
   });

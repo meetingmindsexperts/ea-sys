@@ -96,7 +96,7 @@ Should include `CloudWatchAgentServerPolicy`.
 
 ### Step 2.1b — Let the app read its logs back (W0-3)
 
-The `/logs` viewer's CloudWatch sources run Logs Insights queries as the instance role, which `CloudWatchAgentServerPolicy` does not cover. Add the inline policy in [logs-read-policy.json](logs-read-policy.json) (`logs:StartQuery` on the three groups, `logs:GetQueryResults` / `logs:StopQuery`, which take no resource):
+The `/logs` viewer's CloudWatch sources run Logs Insights queries as the instance role, which `CloudWatchAgentServerPolicy` does not cover. Add the inline policy in [logs-read-policy.json](logs-read-policy.json) (`logs:StartQuery` on the four groups: the three the viewer reads and `ea-sys/nginx-timing` for the Infra page's Slowest pages card, `logs:GetQueryResults` / `logs:StopQuery`, which take no resource):
 
 ```bash
 aws iam put-role-policy \
@@ -109,6 +109,7 @@ aws iam simulate-principal-policy \
   --policy-source-arn arn:aws:iam::803726282629:role/ea-sys-mumbai-ec2-role \
   --action-names logs:StartQuery logs:GetQueryResults \
   --resource-arns 'arn:aws:logs:ap-south-1:803726282629:log-group:ea-sys/docker:*' \
+                  'arn:aws:logs:ap-south-1:803726282629:log-group:ea-sys/nginx-timing:*' \
   --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
 ```
 

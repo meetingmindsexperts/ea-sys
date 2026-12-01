@@ -37,12 +37,16 @@ const ID = "/^\\/(c[a-z0-9]{20,30}|<token>)$/";
 const seg = (n: number) => `if(s${n} like ${ID}, "/{id}", coalesce(s${n}, ""))`;
 
 /**
- * Left out: health checks, webhooks (machines calling us), the assistant's
- * long-lived stream and the visit beacon. None is a page someone waits for.
+ * Left out: health checks, webhooks (machines calling us), the visit beacon,
+ * and what answers slowly by nature and would only crowd the top of the list:
+ * the assistant's stream, the help chat's stream and an agent run. A line
+ * with no path (a malformed request) is dropped before it can take a row.
  */
 export const SLOW_PAGES_QUERY = [
   'parse @message "* * * * rt=* urt=* bytes=* ip=*" as at, status, method, path, rt, urt, bytes, ip',
-  "| filter path not like /^\\/(health|api\\/health|api\\/webhooks\\/|api\\/mcp|api\\/public\\/track)/",
+  "| filter ispresent(path) and path like /^\\//",
+  "| filter path not like /^\\/(health|worker\\/health|api\\/health|api\\/webhooks\\/|api\\/mcp|api\\/public\\/track|api\\/help-chat)/",
+  "| filter path not like /\\/agent\\/execute$/",
   "| parse path /^(?<s1>\\/[^\\/]*)(?<s2>\\/[^\\/]*)?(?<s3>\\/[^\\/]*)?(?<s4>\\/[^\\/]*)?(?<s5>\\/[^\\/]*)?(?<s6>\\/[^\\/]*)?(?<s7>\\/.*)?$/",
   "| fields concat(s1,",
   `    if(s1 = "/e", "/{event}", ${seg(2)}),`,
@@ -59,7 +63,7 @@ export const SLOW_PAGES_QUERY = [
 
 export interface SlowPageRow {
   method: string;
-  /** The address with ids written `{id}`, never a real id or token. */
+  /** The address with our ids and masked tokens written `{id}`. Other variable segments (a rate's name, a blueprint id) are left as they are. */
   page: string;
   requests: number;
   /** Seconds. */
@@ -110,15 +114,40 @@ export function slowPagesFromResults(rows: ResultField[][]): SlowPageRow[] {
 }
 
 let cached: { at: number; answer: SlowPagesAnswer } | null = null;
+let inFlight: Promise<SlowPagesAnswer> | null = null;
 
 /** Test seam. */
 export function resetSlowPagesCache(): void {
   cached = null;
+  inFlight = null;
 }
 
-export async function fetchSlowPages(now: number = Date.now()): Promise<SlowPagesAnswer> {
-  if (cached && now - cached.at < CACHE_MS) return cached.answer;
-  let answer: SlowPagesAnswer;
+/**
+ * The slowest pages, kept ten minutes. `fresh` (the card's Reload button) asks
+ * CloudWatch again whatever is kept.
+ *
+ * Only a good answer is kept. A refusal or a failure is asked again on the
+ * next load: kept, the card would go on saying "may not read the log" for ten
+ * minutes after the permission had been granted, and a passing CloudWatch
+ * error would stick as long (review of 3f78eb005). Requests that arrive while
+ * a query is running share it, so two people opening the page start one query.
+ */
+export function fetchSlowPages(opts: { now?: number; fresh?: boolean } = {}): Promise<SlowPagesAnswer> {
+  const now = opts.now ?? Date.now();
+  if (!opts.fresh && cached && now - cached.at < CACHE_MS) return Promise.resolve(cached.answer);
+  if (inFlight) return inFlight;
+  inFlight = readSlowPages(now)
+    .then((answer) => {
+      cached = answer.status === "ok" ? { at: now, answer } : null;
+      return answer;
+    })
+    .finally(() => {
+      inFlight = null;
+    });
+  return inFlight;
+}
+
+async function readSlowPages(now: number): Promise<SlowPagesAnswer> {
   try {
     const result = await runInsightsQuery({
       logGroupName: SLOW_PAGES_LOG_GROUP,
@@ -126,7 +155,7 @@ export async function fetchSlowPages(now: number = Date.now()): Promise<SlowPage
       startMs: now - SLOW_PAGES_WINDOW_HOURS * 3600_000,
       endMs: now,
     });
-    answer = {
+    return {
       status: "ok",
       info: {
         rows: slowPagesFromResults(result.rows),
@@ -138,11 +167,8 @@ export async function fetchSlowPages(now: number = Date.now()): Promise<SlowPage
       },
     };
   } catch (err) {
-    answer = unavailable(err);
+    return unavailable(err);
   }
-  // A refusal is kept too: asking again every minute would only repeat it.
-  cached = { at: now, answer };
-  return answer;
 }
 
 /** A state to explain (the log or the permission is not there yet), or a failure. */

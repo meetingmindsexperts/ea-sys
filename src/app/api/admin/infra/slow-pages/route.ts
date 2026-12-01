@@ -3,8 +3,9 @@
  *   GET /api/admin/infra/slow-pages
  *
  * Served outside the main /api/admin/infra snapshot, like the Traffic card: it
- * is one CloudWatch query of a few seconds, kept for ten minutes, and the
- * snapshot is polled every minute.
+ * is one CloudWatch query of a few seconds, kept for ten minutes (`?fresh=1`,
+ * the card's Reload button, reads again), and the snapshot is polled every
+ * minute.
  *
  * PLATFORM OPERATOR ONLY. nginx has no idea which organisation a request
  * belonged to, so these figures span every organisation on the instance. The
@@ -18,7 +19,7 @@ import { checkRateLimit } from "@/lib/security";
 import { canActAsPlatformOperator } from "@/lib/platform-operator";
 import { fetchSlowPages } from "@/lib/infra/slow-pages";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const session = await auth();
     if (!session?.user) {
@@ -45,7 +46,9 @@ export async function GET() {
       );
     }
 
-    return NextResponse.json(await fetchSlowPages());
+    // The card's Reload button: read again, whatever is kept (the allowance above bounds it).
+    const fresh = new URL(req.url).searchParams.get("fresh") === "1";
+    return NextResponse.json(await fetchSlowPages({ fresh }));
   } catch (err) {
     apiLogger.error({ err }, "infra-slow-pages:failed");
     return NextResponse.json({ error: "Failed to load the slowest pages" }, { status: 500 });
