@@ -166,6 +166,34 @@ describe("download", () => {
     expect(data.organization.companyName).toBe("Meeting Minds FZ LLC");
   });
 
+  it("prints the DECRYPTED passport number and bank details of a claim stored encrypted (secret-fields.ts)", async () => {
+    process.env.PII_ENCRYPTION_KEY = "test-key-one";
+    process.env.PII_ENCRYPTION_WRITE = "true";
+    try {
+      const { sealJson, sealText } = await import("@/lib/reimbursement/secret-fields");
+      mockDb.speakerReimbursement.findFirst.mockResolvedValue({
+        ...ROW,
+        passportNumber: sealText("A1234567"),
+        bankDetails: sealJson(ROW.bankDetails),
+      });
+      const res = await GET(req(), params());
+      expect(res.status).toBe(200);
+      const data = mockGenerate.mock.calls[0]![0];
+      expect(data.speaker.passportNumber).toBe("A1234567");
+      expect(data.bankDetails).toEqual(ROW.bankDetails);
+
+      // Without the key the document says so, in the fields finance reads: never a blank.
+      delete process.env.PII_ENCRYPTION_KEY;
+      await GET(req(), params());
+      const unreadable = mockGenerate.mock.calls[1]![0];
+      expect(unreadable.speaker.passportNumber).toBe("[cannot be read]");
+      expect(unreadable.bankDetails).toMatchObject({ bankName: "[cannot be read]", accountNumber: "[cannot be read]" });
+    } finally {
+      delete process.env.PII_ENCRYPTION_KEY;
+      delete process.env.PII_ENCRYPTION_WRITE;
+    }
+  });
+
   it("records the download as a one-row PDF export", async () => {
     await GET(req(), params());
     expect(mockRecordExport).toHaveBeenCalledWith(

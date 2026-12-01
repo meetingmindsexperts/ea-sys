@@ -120,6 +120,13 @@ commit — so **the next push that touches code re-deploys it and undoes your ro
 
 ### Gotchas
 
+- **Encrypted reimbursement details (Dec 1, 2026).** An image older than the
+  encryption code cannot read a passport number or bank details stored as
+  `enc:v1:...`: finance would see that text. If `PII_ENCRYPTION_WRITE` has
+  ever been on, run
+  `docker exec ea-sys-worker npx tsx scripts/encrypt-reimbursement-details.ts --undo --write`
+  BEFORE rolling the image back past it (docs/SPEAKER_REIMBURSEMENT.md §10.2).
+
 - **The worker rolls back with the web tier** — `deploy.sh` deploys both images from the
   same `IMAGE_TAG`. Don't try to roll them back separately. (Verified in the drill: both
   containers came back on the pinned SHA.)

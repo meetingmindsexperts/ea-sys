@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Reimbursements: passport numbers and bank details are encrypted where they are stored (December 1, 2026)
+
+Owner: "should we encrypt them?", then "go with the recommended ones". These two fields were plain text on every claim since July and on the new payee profiles, so every copy of the database carried them: the hourly dumps in the DR bucket, a read-only SQL session, every developer's local copy of production.
+
+`src/lib/reimbursement/secret-fields.ts` (AES-256-GCM) is now the only way to read or write them on `SpeakerReimbursement` and `PayeeProfile`. The key is its own setting, `PII_ENCRYPTION_KEY`, not the login secret, and is kept out of the nightly settings backup. Nine readers go through the module: the claim form, the console list and CSV, a claim's detail and PDF, My account, the payee profile service and two scripts. A value that cannot be read shows as `[cannot be read]` on a screen or in a file, never as a blank, and is treated as not there by anything that offers or copies details.
+
+**Nothing changes on deploy.** This code reads both forms and writes plain text until `PII_ENCRYPTION_WRITE=true`; the rows already stored are converted by `scripts/encrypt-reimbursement-details.ts` (dry run by default, idempotent, `--undo` for the way back). The owner's six steps, in order, are in docs/SPEAKER_REIMBURSEMENT.md §10.1. An image older than this code cannot read an encrypted value, so `--undo --write` comes before a rollback past it (docs/ROLLBACK.md).
+
+The console's list and CSV now break ties on the id as well as the created time: invites made together share a time, and converting the rows changed the order the database returned them in.
+
+Checked on the local copy with a throwaway key: the console list, the CSV, a claim's detail and its PDF read the same before and after converting 38 claims and 33 profiles; the database then held no plain value; without the key all 85 fields showed the marker and no encrypted text leaked; `--undo` put every row back. Not covered: supplier bank details in Budgets, left out by the owner.
+
 ### Reimbursements: a returning speaker's passport and bank details are on file, and the form only needs a signature (December 1, 2026)
 
 Owner: "a lot of speakers are submitting speaker reimbursement... they will have all the details prefilled and they just need to sign it and submit", then "store it in a table, the speaker can manage it in their account and can always edit before submitting". Production on that day: 60 claims submitted by 46 people, 11 of whom had filled the whole form on two or more events (25 of the 60 forms); all 60 were honorarium only; only 1 of the 86 claims belonged to a speaker with a sign-in.

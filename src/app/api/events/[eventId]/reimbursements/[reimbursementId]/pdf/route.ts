@@ -18,6 +18,7 @@ import { db } from "@/lib/db";
 import { findGatedEvent } from "@/lib/tenant/event-tenant";
 import { runWithTenant } from "@/lib/tenant-context";
 import { apiLogger } from "@/lib/logger";
+import { claimForDisplay } from "@/lib/reimbursement/secret-fields";
 import { requirePermission } from "@/lib/permissions/require-permission";
 import { checkRateLimit } from "@/lib/security";
 import { rateLimited } from "@/lib/api-errors";
@@ -82,7 +83,7 @@ export async function GET(req: Request, { params }: RouteParams) {
     }
 
     // Bound through the event, read in the resource org (Domain #17).
-    const row = await runWithTenant(event.organizationId, () =>
+    const stored = await runWithTenant(event.organizationId, () =>
       db.speakerReimbursement.findFirst({
         where: { id: reimbursementId, eventId },
         select: {
@@ -108,6 +109,8 @@ export async function GET(req: Request, { params }: RouteParams) {
         },
       }),
     );
+    // Encrypted where stored, opened for the document finance files (secret-fields.ts).
+    const row = stored && claimForDisplay(stored);
     if (!row) {
       apiLogger.warn({ eventId, reimbursementId, userId: session.user.id }, "reimbursement-pdf:not-found");
       return NextResponse.json({ error: "Reimbursement not found" }, { status: 404 });

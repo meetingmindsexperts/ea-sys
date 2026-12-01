@@ -9,7 +9,7 @@
  *     (passport scans + receipts must only stream via the authed route)
  */
 import { createHash } from "crypto";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { mockDb, mockRateLimit, mockNotify, mockSendEmail, mockGetEventTemplate, mockPayee } = vi.hoisted(() => ({
   // The details on file (Dec 1, 2026): the service has its own tests; here it
@@ -867,5 +867,60 @@ describe("details on file from an earlier claim (Dec 1, 2026)", () => {
     void _passport;
     expect((await POST(jsonReq(noPassport), params())).status).toBe(400);
     expect(mockDb.speakerReimbursement.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("stored encrypted (secret-fields.ts)", () => {
+  const ENV = ["PII_ENCRYPTION_KEY", "PII_ENCRYPTION_WRITE"] as const;
+  beforeEach(() => {
+    process.env.PII_ENCRYPTION_KEY = "test-key-one";
+    process.env.PII_ENCRYPTION_WRITE = "true";
+  });
+  afterEach(() => {
+    for (const name of ENV) delete process.env[name];
+  });
+
+  it("a submit stores the passport number and bank details encrypted, and hands the profile the plain values to keep", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(baseRow());
+    mockDb.speakerReimbursement.updateMany.mockResolvedValue({ count: 1 });
+    expect((await POST(jsonReq(validBody), params())).status).toBe(200);
+
+    const data = mockDb.speakerReimbursement.updateMany.mock.calls[0][0].data;
+    const stored = JSON.stringify({ passportNumber: data.passportNumber, bankDetails: data.bankDetails });
+    expect(stored).toContain("enc:v1:");
+    expect(stored).not.toContain("P1234567");
+    expect(stored).not.toContain("12345678");
+    expect(stored).not.toContain("CHASUS33");
+    // The name and the claim lines stay readable: staff search and total by them.
+    expect(data.fullName).toBe("Jane Doe");
+    // The profile service encrypts for itself: it is given the values, not the stored form.
+    expect(mockPayee.savePayeeProfileFromClaim).toHaveBeenCalledWith(
+      expect.objectContaining({ passportNumber: "P1234567", bankDetails: expect.objectContaining({ accountNumber: "12345678" }) }),
+    );
+  });
+
+  it("a reopened claim's typed details come back to the form decrypted", async () => {
+    const { sealJson, sealText } = await import("@/lib/reimbursement/secret-fields");
+    const typedBank = { beneficiaryName: "Jane Doe", bankName: "Chase Bank", swift: "CHASUS33", accountNumber: "12345678" };
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(baseRow({ passportNumber: sealText("P1234567"), bankDetails: sealJson(typedBank) }));
+    const body = await (await GET(jsonReq(undefined), params())).json();
+    expect(body.prefill.passportNumber).toBe("P1234567");
+    expect(body.prefill.bankDetails).toEqual(typedBank);
+  });
+
+  it("a claim this machine cannot decrypt still counts as filled in, and sends the form nothing", async () => {
+    const { sealJson, sealText } = await import("@/lib/reimbursement/secret-fields");
+    const row = baseRow({ passportNumber: sealText("P1234567"), bankDetails: sealJson({ bankName: "Chase Bank" }) });
+    delete process.env.PII_ENCRYPTION_KEY;
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(row);
+
+    const body = await (await GET(jsonReq(undefined), params())).json();
+    expect(body.prefill.passportNumber).toBe("");
+    expect(body.prefill.bankDetails).toEqual({});
+    // Not a blank claim: the details on file are not offered over what was typed.
+    expect(mockPayee.loadSavedDetailsForClaim).toHaveBeenCalledWith(
+      expect.objectContaining({ claim: expect.objectContaining({ passportNumber: "", bankDetails: {} }) }),
+    );
+    expect(JSON.stringify(body)).not.toContain("enc:v1:");
   });
 });

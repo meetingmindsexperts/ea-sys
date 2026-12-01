@@ -15,6 +15,7 @@
 import { NextResponse } from "next/server";
 import { deleteStoredFile } from "@/lib/storage";
 import { UPLOAD_PREFIX } from "@/lib/upload-prefixes";
+import { claimForDisplay } from "@/lib/reimbursement/secret-fields";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -87,7 +88,8 @@ export async function GET(_req: Request, { params }: RouteParams) {
       apiLogger.warn({ eventId, reimbursementId, userId: session.user.id }, "reimbursement:detail-not-found");
       return NextResponse.json({ error: "Reimbursement not found" }, { status: 404 });
     }
-    return NextResponse.json({ reimbursement });
+    // Encrypted where stored, opened for the console (secret-fields.ts).
+    return NextResponse.json({ reimbursement: claimForDisplay(reimbursement) });
   } catch (err) {
     apiLogger.error({ err }, "reimbursement:detail-failed");
     return NextResponse.json({ error: "Failed to load reimbursement" }, { status: 500 });

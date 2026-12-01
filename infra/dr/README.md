@@ -90,8 +90,14 @@ Next `.env` cron run (02:30 IST) will ship it to Singapore.
 On the Mumbai box (`sudo -iu ubuntu`, then `crontab -e`):
 
 ```cron
-# Daily .env snapshot to Singapore DR bucket (21:00 UTC = 02:30 IST)
-0 21 * * * aws s3 cp /home/ubuntu/ea-sys/.env s3://ea-sys-dr-singapore/env/$(date -u +\%F).env --region ap-southeast-1 >> /home/ubuntu/cron-dr-backup.log 2>&1
+# Daily .env snapshot to Singapore DR bucket (21:00 UTC = 02:30 IST).
+# WITHOUT the key that encrypts passport numbers and bank details (Dec 1, 2026):
+# it would sit in the same bucket as the database dumps it protects. A box
+# restored from this snapshot shows "[cannot be read]" for those details until
+# PII_ENCRYPTION_KEY is added to its .env by hand, from AWS Parameter Store
+# (/ea-sys/pii-encryption-key, ap-southeast-1) or the password manager.
+# docs/SPEAKER_REIMBURSEMENT.md section 10.
+0 21 * * * grep -v '^PII_ENCRYPTION_KEY' /home/ubuntu/ea-sys/.env | aws s3 cp - s3://ea-sys-dr-singapore/env/$(date -u +\%F).env --region ap-southeast-1 >> /home/ubuntu/cron-dr-backup.log 2>&1
 
 # Hourly uploads mirror to Singapore DR bucket, sourced from the primary
 # bucket s3://ea-sys-uploads since 2026-09-07 (uploads moved off the disk,

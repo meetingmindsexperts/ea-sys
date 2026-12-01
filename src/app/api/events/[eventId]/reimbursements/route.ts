@@ -34,6 +34,7 @@ import {
   type ClaimLine,
   type BankDetails,
 } from "@/lib/reimbursement/constants";
+import { claimForDisplay } from "@/lib/reimbursement/secret-fields";
 
 type RouteParams = { params: Promise<{ eventId: string }> };
 
@@ -102,13 +103,19 @@ export async function GET(req: Request, { params }: RouteParams) {
     // Tenancy (Domain #17): swept read in the RESOURCE org —
     // gate.eventWhere serves org-null SUPER_ADMIN, so session-org
     // would fail-close for them.
-    const reimbursements = await runWithTenant(event.organizationId, () =>
+    const stored = await runWithTenant(event.organizationId, () =>
       db.speakerReimbursement.findMany({
         where: { eventId, ...(speakerIdFilter ? { speakerId: speakerIdFilter } : {}) },
-        orderBy: { createdAt: "asc" },
+        // Invites made together share a createdAt, and the database returns
+        // ties in whatever order the rows lie on disk, which a rewrite of
+        // them (the encryption conversion) changes. The id settles it.
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: LIST_SELECT,
       }),
     );
+    // The passport number and bank details are encrypted where they are
+    // stored: opened here for the console and the CSV (secret-fields.ts).
+    const reimbursements = stored.map(claimForDisplay);
     if (url.searchParams.get("export") === "csv") {
       // A bulk extraction of wire-transfer PII must leave a trace of who
       // pulled it and when (same rule as the RSVP roster export).

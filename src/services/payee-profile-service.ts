@@ -40,6 +40,7 @@ import {
 } from "@/lib/reimbursement/constants";
 import { equalsIgnoringCase } from "@/lib/like-escape";
 import { reimbursementDocExtension } from "@/lib/reimbursement/document-files";
+import { jsonOrNull, sealJson, sealText, textOrNull } from "@/lib/reimbursement/secret-fields";
 import {
   readSavedBankDetails,
   savedNameMatchesSpeaker,
@@ -71,6 +72,19 @@ const PROFILE_SELECT = {
   passportUpdatedAt: true,
   updatedAt: true,
 } as const;
+
+/**
+ * A profile row with its two encrypted columns opened (secret-fields.ts). One
+ * that cannot be read is null, as if it were not there: an unreadable value is
+ * never offered to a speaker and never copied into a claim.
+ */
+function opened<T extends { passportNumber: string | null; bankDetails: unknown }>(row: T): T {
+  return {
+    ...row,
+    passportNumber: textOrNull(row.passportNumber, "profile.passportNumber"),
+    bankDetails: jsonOrNull(row.bankDetails, "profile.bankDetails") as T["bankDetails"],
+  };
+}
 
 /** A stored file a passport copy is made from, or made into. */
 export interface PassportFile {
@@ -127,11 +141,12 @@ export async function loadSavedDetailsForClaim(input: {
 }): Promise<SavedDetailsForClaim | null> {
   const offered = savedPartsOffered(input.claim);
   if (!offered.identity && !offered.bank) return null;
-  const profile = await db.payeeProfile.findUnique({
+  const row = await db.payeeProfile.findUnique({
     where: { organizationId_email: { organizationId: input.organizationId, email: payeeEmailKey(input.speaker.email) } },
     select: PROFILE_SELECT,
   });
-  if (!profile) return null;
+  if (!row) return null;
+  const profile = opened(row);
   const summary = summariseSavedDetails(profile);
   if (!summary) return null;
   const nameOnFile = summary.identity?.fullName ?? summary.bank?.beneficiaryName ?? null;
@@ -312,9 +327,9 @@ export async function savePayeeProfileFromClaim(input: {
     const details = {
       fullName: input.fullName,
       nationality: input.nationality,
-      passportNumber: input.passportNumber,
+      passportNumber: sealText(input.passportNumber),
       country: input.country,
-      bankDetails: input.bankDetails,
+      bankDetails: sealJson(input.bankDetails),
       updatedVia: "CLAIM",
       sourceReimbursementId: input.reimbursementId,
       ...passportColumns,
@@ -421,7 +436,7 @@ export async function loadPayeeAccountView(input: {
     });
     return linked ? { available: true, confirmed: false } : { available: false };
   }
-  const [profile, speaker, claims] = await Promise.all([
+  const [stored, speaker, claims] = await Promise.all([
     db.payeeProfile.findUnique({
       where: { organizationId_email: { organizationId: input.organizationId, email } },
       select: PROFILE_SELECT,
@@ -444,7 +459,9 @@ export async function loadPayeeAccountView(input: {
       },
     }),
   ]);
-  if (!profile && !speaker) return { available: false };
+  if (!stored && !speaker) return { available: false };
+  // A value this machine cannot decrypt shows as empty: the person types it again.
+  const profile = stored && opened(stored);
   return {
     available: true,
     confirmed: true,
@@ -504,10 +521,12 @@ export async function updatePayeeProfileFromAccount(input: {
     country: input.details.country?.trim() || null,
     bankDetails: storedBankDetails(input.details.bankDetails),
   };
-  const before = await db.payeeProfile.findUnique({
+  const storedBefore = await db.payeeProfile.findUnique({
     where: key,
     select: { fullName: true, nationality: true, passportNumber: true, country: true, bankDetails: true, passportUrl: true },
   });
+  // Compared as plain values: the stored forms differ on every write.
+  const before = storedBefore && opened(storedBefore);
   // The NAMES of what changed, for the log and the audit row. Never a value.
   const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
     (field) => JSON.stringify(before?.[field] ?? null) !== JSON.stringify(next[field]),
@@ -516,7 +535,13 @@ export async function updatePayeeProfileFromAccount(input: {
   // of the old one, and the next claim must not attach it.
   const staleCopy = before?.passportUrl && changed.includes("passportNumber") ? before.passportUrl : null;
   const noCopy = { passportUrl: null, passportFilename: null, passportMimeType: null, passportSize: null, passportUpdatedAt: null };
-  const details = { ...next, updatedVia: "ACCOUNT", sourceReimbursementId: null };
+  const details = {
+    ...next,
+    passportNumber: sealText(next.passportNumber),
+    bankDetails: sealJson(next.bankDetails),
+    updatedVia: "ACCOUNT",
+    sourceReimbursementId: null,
+  };
   const profile = await db.payeeProfile.upsert({
     where: key,
     create: { organizationId: input.organizationId, email, ...details },

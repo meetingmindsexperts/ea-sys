@@ -24,6 +24,7 @@ import { db } from "../src/lib/db";
 import { runWithTenant } from "../src/lib/tenant-context";
 import { payeeEmailKey, payeeProfileExists, savePayeeProfileFromClaim } from "../src/services/payee-profile-service";
 import { readSavedBankDetails } from "../src/lib/reimbursement/saved-details";
+import { jsonOrNull, textOrNull } from "../src/lib/reimbursement/secret-fields";
 
 export interface BackfillClaim {
   id: string;
@@ -93,7 +94,16 @@ async function backfillOrganization(organizationId: string, write: boolean) {
       },
     },
   });
-  const plan = planBackfill(claims.map(({ speaker, ...claim }) => ({ ...claim, email: speaker.email })));
+  // The claim's two encrypted columns, opened. One that cannot be read is
+  // null, so that claim counts as incomplete and is skipped.
+  const plan = planBackfill(
+    claims.map(({ speaker, ...claim }) => ({
+      ...claim,
+      email: speaker.email,
+      passportNumber: textOrNull(claim.passportNumber, "claim.passportNumber"),
+      bankDetails: jsonOrNull(claim.bankDetails, "claim.bankDetails"),
+    })),
+  );
   const counts = { created: 0, withPassport: 0, existing: 0, failed: [] as string[] };
   for (const claim of plan.use) {
     const email = claim.email as string;

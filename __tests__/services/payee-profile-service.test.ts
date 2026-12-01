@@ -2,7 +2,7 @@
  * Payee profile service (Dec 1, 2026): the details a person gave on a
  * reimbursement claim, kept for their next one.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { mockDb, mockStorage, mockLogger } = vi.hoisted(() => ({
   mockDb: {
@@ -521,5 +521,77 @@ describe("readOwnPassportCopy (My account's View)", () => {
     mockDb.payeeProfile.findUnique.mockResolvedValue({ passportUrl: PASSPORT.url, passportFilename: "x.html", passportMimeType: "text/html" });
     expect(await readOwnPassportCopy(who)).toBeNull();
     expect(mockStorage.readStoredFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("stored encrypted (secret-fields.ts)", () => {
+  const ENV = ["PII_ENCRYPTION_KEY", "PII_ENCRYPTION_WRITE"] as const;
+  beforeEach(() => {
+    process.env.PII_ENCRYPTION_KEY = "test-key-one";
+    process.env.PII_ENCRYPTION_WRITE = "true";
+  });
+  afterEach(() => {
+    for (const name of ENV) delete process.env[name];
+  });
+  const sealedRow = async () => {
+    const { sealJson, sealText } = await import("@/lib/reimbursement/secret-fields");
+    return row({ passportNumber: sealText("P1234567"), bankDetails: sealJson(BANK) });
+  };
+
+  it("a claim is offered, and given, the decrypted details of an encrypted profile", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue(await sealedRow());
+    const saved = await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH });
+    expect(saved?.identity?.passportNumber).toBe("P1234567");
+    expect(saved?.summary.identity?.passportEnding).toBe("567");
+    expect(saved?.bank).toMatchObject({ accountNumber: "12345678", swift: "CHASUS33" });
+    expect(saved?.summary.bank?.accountEnding).toBe("5678");
+  });
+
+  it("a profile this machine cannot decrypt is offered to nobody and copied nowhere", async () => {
+    const stored = await sealedRow();
+    delete process.env.PII_ENCRYPTION_KEY;
+    mockDb.payeeProfile.findUnique.mockResolvedValue(stored);
+    expect(await loadSavedDetailsForClaim({ organizationId: "org1", speaker, claim: FRESH })).toBeNull();
+  });
+
+  it("a submitted claim writes the profile encrypted", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue(null);
+    mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1", passportUrl: null });
+    await savePayeeProfileFromClaim({
+      organizationId: "org1", email: "jane@example.com", reimbursementId: "reimb1", fullName: "JANE MARY DOE", nationality: "American",
+      passportNumber: "P1234567", country: "United States", bankDetails: BANK, newPassport: null, resubmission: false,
+    });
+    const written = mockDb.payeeProfile.upsert.mock.calls[0][0].create;
+    expect(written.fullName).toBe("JANE MARY DOE");
+    const text = JSON.stringify({ passportNumber: written.passportNumber, bankDetails: written.bankDetails });
+    expect(text).toContain("enc:v1:");
+    expect(text).not.toContain("P1234567");
+    expect(text).not.toContain("12345678");
+  });
+
+  it("My account shows the owner the decrypted details, and a save compares against them", async () => {
+    mockDb.payeeProfile.findUnique.mockResolvedValue(await sealedRow());
+    mockDb.speaker.findFirst.mockResolvedValue({ id: "spk1" });
+    mockDb.speakerReimbursement.findMany.mockResolvedValue([]);
+    const view = await loadPayeeAccountView({ organizationId: "org1", userId: "u1", email: "jane@example.com", confirmed: true });
+    if (!view.available || !view.confirmed) throw new Error("unreachable");
+    expect(view.profile?.passportNumber).toBe("P1234567");
+    expect(view.profile?.bankDetails.accountNumber).toBe("12345678");
+
+    // Saving the same values again is "nothing changed", although the stored forms differ.
+    const { sealJson, sealText } = await import("@/lib/reimbursement/secret-fields");
+    mockDb.payeeProfile.findUnique.mockResolvedValue({
+      fullName: "JANE MARY DOE", nationality: "American", passportNumber: sealText("P1234567"), country: null, bankDetails: sealJson(BANK), passportUrl: PASSPORT.url,
+    });
+    mockDb.payeeProfile.upsert.mockResolvedValue({ id: "pp1" });
+    const result = await updatePayeeProfileFromAccount({
+      organizationId: "org1", email: "jane@example.com", userId: "u1", ipAddress: null,
+      details: { fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P1234567", country: "", bankDetails: { beneficiaryName: "Jane Doe", bankName: "Chase Bank", swift: "CHASUS33", accountNumber: "12345678" } },
+    });
+    expect(result.changed).toEqual([]);
+    expect(result.passportCopyRemoved).toBe(false);
+    const update = mockDb.payeeProfile.upsert.mock.calls[0][0].update;
+    expect(String(update.passportNumber)).toContain("enc:v1:");
+    expect(JSON.stringify(update.bankDetails)).not.toContain("12345678");
   });
 });

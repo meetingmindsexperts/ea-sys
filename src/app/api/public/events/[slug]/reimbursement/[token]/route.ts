@@ -42,6 +42,7 @@ import {
   type ClaimLine,
 } from "@/lib/reimbursement/constants";
 import { loadReimbursementForSlug, resolveReimbursementEventOrg } from "@/lib/reimbursement/server";
+import { sealJson, sealText } from "@/lib/reimbursement/secret-fields";
 import { runWithTenant } from "@/lib/tenant-context";
 import {
   attachSavedPassportToClaim,
@@ -409,10 +410,11 @@ export async function POST(req: Request, { params }: RouteParams) {
         email: row.speaker.email.trim().toLowerCase(),
         phone: opt(d.phone),
         nationality: identity.nationality,
-        passportNumber: identity.passportNumber,
+        // Stored through secret-fields.ts: encrypted once the switch is on.
+        passportNumber: sealText(identity.passportNumber),
         roleAtEvent: d.roleAtEvent.trim(),
         claimLines,
-        bankDetails,
+        bankDetails: sealJson(bankDetails),
         signedName: d.signedName.trim(),
         submittedAt: new Date(),
         submittedIp: ip,

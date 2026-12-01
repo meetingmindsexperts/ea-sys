@@ -446,3 +446,122 @@ rule, the submit schema), `__tests__/services/payee-profile-service.test.ts`,
 block), `__tests__/api/registrant-payee-profile-route.test.ts`,
 `__tests__/lib/backfill-payee-profiles.test.ts`, and the two PayeeProfile
 cases in `tests/tenancy/reimbursement-rls.test.ts`.
+
+## 10. Passport numbers and bank details are encrypted where they are stored (Dec 1, 2026)
+
+**Why.** `passportNumber` and `bankDetails` were plain text on every claim
+since July 2026 and on the payee profiles of §9. So every copy of the database
+carried them in the clear: the hourly dumps in the DR bucket, a read-only SQL
+session, and every developer's local copy of production. Owner: "should we
+encrypt them?", then "encrypt next".
+
+**What it protects, and what it does not.** A copy of the database without the
+key shows nothing. It does not protect against the app itself (it holds the
+key), against staff who may see reimbursements, or against the masked form
+link. Names, nationality and the claim lines stay readable. The passport FILES
+were already encrypted on S3.
+
+**The one module.** `src/lib/reimbursement/secret-fields.ts` (AES-256-GCM) is
+THE way to read or write these two columns on `SpeakerReimbursement` and
+`PayeeProfile`. A stored value is either plain (as before) or `enc:v1:...`
+(for `bankDetails`, that string as the JSON value); every reader takes both.
+
+- Reading answers "could it be read". A SCREEN or a file shows the marker
+  `[cannot be read]` (`claimForDisplay`: the console, the finance CSV, the
+  claim PDF), never a blank, because a blank would say "no bank details given".
+  LOGIC treats an unreadable value as not there (`textOrNull`, `jsonOrNull`):
+  it is never offered to a speaker and never copied into a claim.
+- **Never read these columns straight from a row in a new place.** The nine
+  readers: the form's loader (`server.ts`), the public route's writes, the
+  console list and CSV, the claim detail, the claim PDF, the payee profile
+  service, and the two scripts.
+- Nothing filters or searches on these columns, so no query changed.
+
+**The key** is `PII_ENCRYPTION_KEY`, its own setting and deliberately not the
+login secret: rotating `NEXTAUTH_SECRET` must never touch bank data.
+`PII_ENCRYPTION_KEY_PREVIOUS` is read for decryption only, for a rotation.
+**Lose the key and the stored details are gone**: speakers would have to
+submit again. It is kept OUT of the nightly settings backup (it would sit in
+the same bucket as the database dumps) and a second copy lives in AWS
+Parameter Store and the owner's password manager.
+
+**A local copy of production cannot show these details**, by design: it has no
+key, so the console shows `[cannot be read]` and a claim form offers nothing
+on file. The same was already true of Zoom credentials.
+
+### 10.1 Turning it on (the owner's steps, in this order)
+
+Step A can be done any time. Steps B to F need this code deployed.
+
+**A. Stop the key reaching the backup bucket, BEFORE the key exists.** On the
+Mumbai box, `crontab -e`, and replace the daily `.env` line with:
+
+```cron
+0 21 * * * grep -v '^PII_ENCRYPTION_KEY' /home/ubuntu/ea-sys/.env | aws s3 cp - s3://ea-sys-dr-singapore/env/$(date -u +\%F).env --region ap-southeast-1 >> /home/ubuntu/cron-dr-backup.log 2>&1
+```
+
+**B. Make the key and keep two copies outside the box.**
+
+```
+openssl rand -base64 48
+aws ssm put-parameter --name /ea-sys/pii-encryption-key --type SecureString --value '<the key>' --region ap-southeast-1
+```
+
+Also save it in the password manager. (Singapore, so it can be fetched when
+Mumbai is down.)
+
+**C. Give the app the key.** Add to `/home/ubuntu/ea-sys/.env`:
+
+```
+PII_ENCRYPTION_KEY=<the key>
+```
+
+then `./scripts/deploy.sh`, so the web and worker containers are made again
+with it (all three load `.env`). Nothing changes yet: values are still written
+plain. Open a submitted claim in the console to confirm it still reads.
+
+**D. Start encrypting new values.** Add `PII_ENCRYPTION_WRITE=true` to the same
+file and run `./scripts/deploy.sh` again.
+
+**E. Convert what is already stored.**
+
+```
+docker exec ea-sys-worker npx tsx scripts/encrypt-reimbursement-details.ts          # dry run: counts
+docker exec ea-sys-worker npx tsx scripts/encrypt-reimbursement-details.ts --write
+```
+
+It is idempotent, checks every value decrypts to what it was before writing
+it, skips a row somebody changed meanwhile (run it again), and prints counts
+and ids only.
+
+**F. Check.** Open one submitted claim in the console, download its PDF and
+the CSV: the details read as before. `npm run prod:psql` on the same claim
+shows `enc:v1:...`.
+
+### 10.2 The way back
+
+- **Stop encrypting:** set `PII_ENCRYPTION_WRITE=false`, deploy. Encrypted
+  values still read (the key is still there); new ones are written plain.
+- **Back to plain text everywhere:** the above, then
+  `docker exec ea-sys-worker npx tsx scripts/encrypt-reimbursement-details.ts --undo --write`.
+- **An image OLDER than this code cannot read an encrypted value**: it would
+  show `enc:v1:...` to finance. Before rolling the image back past this
+  change, run the `--undo --write` above first (docs/ROLLBACK.md).
+- **Rotating the key:** put the old key in `PII_ENCRYPTION_KEY_PREVIOUS`, the
+  new one in `PII_ENCRYPTION_KEY`, deploy, run the script with `--undo --write`
+  then `--write`, then remove the previous key.
+
+### 10.3 Checked on the local copy (Dec 1, 2026)
+
+With a throwaway key: the console list, the CSV, a claim's detail and its PDF
+read the same before and after converting 38 claims and 33 profiles (compared
+by hash); the database then held no plain value; a second run converted
+nothing; without the key the console showed the marker in all 85 fields and
+leaked no `enc:v1:` text, and a claim form offered nothing on file; `--undo`
+put every row back. Tests: `__tests__/lib/reimbursement-secret-fields.test.ts`
+and the "stored encrypted" blocks in the payee service, public route and PDF
+route tests.
+
+**Not covered:** supplier bank details in Budgets (`Supplier.bankDetails`) are
+still plain text (owner, Dec 1, 2026: leave them out of this change).
+

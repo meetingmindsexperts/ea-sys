@@ -11,6 +11,7 @@ import { apiLogger } from "@/lib/logger";
 import { eventMatchesRequestTenant } from "@/lib/public-event";
 import { resolvePublicEventOrg } from "@/lib/tenant/event-tenant";
 import { readPublicBrand } from "@/lib/public-brand";
+import { openJson, openText } from "./secret-fields";
 
 /**
  * 24 random bytes → 32-char base64url token. Unguessable, URL-safe.
@@ -115,7 +116,17 @@ export async function loadReimbursementForSlug(req: Request, slug: string, token
     apiLogger.warn({ slug, eventId: row.eventId }, "reimbursement-public:tenant-mismatch");
     return null;
   }
+  // The two encrypted columns, opened for the routes (secret-fields.ts). One
+  // that cannot be read becomes empty but NOT null: the claim still counts as
+  // filled in, so the form never treats it as a blank one.
+  const passportNumber = openText(row.passportNumber, "claim.passportNumber");
+  const bankDetails = openJson(row.bankDetails, "claim.bankDetails");
   // HCP-facing: the attendee-facing brand, never the organisation's own name,
   // and never its settings JSON (credentials live there). public-brand.ts.
-  return { ...row, event: { ...row.event, organization: readPublicBrand(row.event.organization.settings, row.event.organization) } };
+  return {
+    ...row,
+    passportNumber: passportNumber.ok ? passportNumber.value : "",
+    bankDetails: bankDetails.ok ? bankDetails.value : {},
+    event: { ...row.event, organization: readPublicBrand(row.event.organization.settings, row.event.organization) },
+  };
 }
