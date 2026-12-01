@@ -19,6 +19,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TrafficCard } from "@/components/infra/traffic-card";
+import { SlowPagesCard } from "@/components/infra/slow-pages-card";
 import type { UploadsStorage, DrArtifact } from "@/lib/infra/aws-ops";
 import { describeDrStaleness } from "@/lib/infra/dr-staleness";
 import { UploadsStorageBody } from "@/components/infra/uploads-storage-body";
@@ -631,6 +632,45 @@ export default function InfraPage() {
             </CardContent>
           </Card>
 
+          {/* Recent errors and warnings: full width, straight under the error rate (owner, Dec 1,
+              2026). The chart says how many; this says which. The list scrolls inside its own height. */}
+          <Card id="errors" className="scroll-mt-4 min-w-0">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center gap-2">
+                <ScrollText className="h-4 w-4 text-primary" /> Recent errors &amp; warnings
+                <Link href="/logs" className="text-xs font-normal text-primary hover:underline ml-auto">View all in /logs →</Link>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <StatusNote status={snap.recentErrors.status} error={snap.recentErrors.error} unconfiguredHint="No logs." />
+              {snap.recentErrors.status === "ok" && (snap.recentErrors.rows.length === 0 ? (
+                <p className="text-sm text-emerald-600 flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4" /> No recent errors or warnings.</p>
+              ) : (
+                <div className="space-y-1 font-mono text-xs max-h-80 overflow-y-auto">
+                  {snap.recentErrors.rows.map((l, i) => (
+                    // Clicking an error should take you to that error, not to a
+                    // log viewer you then have to re-search by hand.
+                    <Link
+                      key={i}
+                      href={`/logs?level=${l.level}&search=${encodeURIComponent(l.message.slice(0, 80))}`}
+                      className="flex items-start gap-2 border-b border-slate-100 pb-1 last:border-0 hover:bg-muted/50 rounded px-1 -mx-1"
+                    >
+                      <span className={`shrink-0 px-1.5 rounded ${l.level === "error" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{l.level}</span>
+                      <span className="shrink-0 text-muted-foreground">{l.module}</span>
+                      <span className="shrink-0 text-muted-foreground">{ago(l.at)}</span>
+                      <span className="text-slate-700 dark:text-slate-300 break-all">{l.message}</span>
+                    </Link>
+                  ))}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          {/* Slowest pages (owner, Dec 1, 2026): what failed is above, what was slow is here. From
+              the request timing log, by its own endpoint: one CloudWatch query kept ten minutes,
+              not something to run on every poll of this page. Operator only, like Traffic. */}
+          {isOperator && <SlowPagesCard />}
+
           {/* Short status cards, three-up */}
           {isOperator && (
           <div className="grid gap-4 md:grid-cols-3">
@@ -853,8 +893,12 @@ export default function InfraPage() {
           </div>
           )}
 
+          {/* Uploads beside the emails that did not go, above Deploys (owner, Dec 1, 2026; until then
+              the email failures sat beside the error log at the foot of the page). Uploads is the
+              operator's card: without it the email card takes the whole row, never half of one. */}
+          <div className={isOperator ? "grid gap-4 lg:grid-cols-2" : undefined}>
           {isOperator && (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <>
           {/* Uploads storage — the S3 bucket behind /uploads (Sep 7, 2026). Two
               counts on purpose: our own listing is exact and immediate, S3's
               storage metrics are free but a day behind. */}
@@ -870,8 +914,36 @@ export default function InfraPage() {
               )}
             </CardContent>
           </Card>
+          </>
+          )}
 
-          {/* Deploys */}
+          {/* Email failures */}
+          <Card id="email-failures" className="scroll-mt-4 min-w-0">
+            <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><MailWarning className="h-4 w-4 text-primary" /> Email failures <span className="text-xs font-normal text-muted-foreground">(last 7 days)</span></CardTitle></CardHeader>
+            <CardContent>
+              <StatusNote status={snap.emailFailures.status} error={snap.emailFailures.error} unconfiguredHint="No email log." />
+              {snap.emailFailures.status === "ok" && (snap.emailFailures.rows.length === 0 ? (
+                <p className="text-sm text-emerald-600 flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4" /> No send failures in the last 7 days.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-80 overflow-y-auto">
+                  {snap.emailFailures.rows.map((e, i) => (
+                    <div key={i} className="text-sm border-b pb-1.5 last:border-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium truncate">{e.to}</span>
+                        <span className="text-xs text-muted-foreground whitespace-nowrap">{ago(e.at)}</span>
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate">{e.subject}</div>
+                      {e.error && <div className="text-xs text-red-600 truncate">{e.error}</div>}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+          </div>
+
+          {/* Deploys: full width */}
+          {isOperator && (
           <Card id="deploys" className="scroll-mt-4">
             <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><Rocket className="h-4 w-4 text-primary" /> Deploys</CardTitle></CardHeader>
             <CardContent>
@@ -896,7 +968,6 @@ export default function InfraPage() {
               )}
             </CardContent>
           </Card>
-          </div>
           )}
 
           {/* Cron / Jobs — full width */}
@@ -950,69 +1021,6 @@ export default function InfraPage() {
               snapshot: hundreds of hourly buckets would bloat every poll of
               this page, and it refreshes hourly rather than every 60s. */}
           {isOperator && <TrafficCard />}
-
-          {/* The two logs side by side (owner, Nov 25, 2026): what went wrong in the system, and
-              which emails did not go. Both lists scroll inside the same height, so the pair stays level
-              however many rows either has. One column on a narrow screen. The logs take 60 per cent
-              and the emails 40 (owner, Nov 26, 2026): a log line is long JSON, an email row is short. */}
-          <div className="grid gap-4 lg:grid-cols-5">
-          {/* Recent errors */}
-          <Card id="errors" className="scroll-mt-4 min-w-0 lg:col-span-3">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base flex items-center gap-2">
-                <ScrollText className="h-4 w-4 text-primary" /> Recent errors &amp; warnings
-                <Link href="/logs" className="text-xs font-normal text-primary hover:underline ml-auto">View all in /logs →</Link>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <StatusNote status={snap.recentErrors.status} error={snap.recentErrors.error} unconfiguredHint="No logs." />
-              {snap.recentErrors.status === "ok" && (snap.recentErrors.rows.length === 0 ? (
-                <p className="text-sm text-emerald-600 flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4" /> No recent errors or warnings.</p>
-              ) : (
-                <div className="space-y-1 font-mono text-xs max-h-80 overflow-y-auto">
-                  {snap.recentErrors.rows.map((l, i) => (
-                    // Clicking an error should take you to that error, not to a
-                    // log viewer you then have to re-search by hand.
-                    <Link
-                      key={i}
-                      href={`/logs?level=${l.level}&search=${encodeURIComponent(l.message.slice(0, 80))}`}
-                      className="flex items-start gap-2 border-b border-slate-100 pb-1 last:border-0 hover:bg-muted/50 rounded px-1 -mx-1"
-                    >
-                      <span className={`shrink-0 px-1.5 rounded ${l.level === "error" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{l.level}</span>
-                      <span className="shrink-0 text-muted-foreground">{l.module}</span>
-                      <span className="shrink-0 text-muted-foreground">{ago(l.at)}</span>
-                      <span className="text-slate-700 dark:text-slate-300 break-all">{l.message}</span>
-                    </Link>
-                  ))}
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          {/* Email failures */}
-          <Card id="email-failures" className="scroll-mt-4 min-w-0 lg:col-span-2">
-            <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><MailWarning className="h-4 w-4 text-primary" /> Email failures <span className="text-xs font-normal text-muted-foreground">(last 7 days)</span></CardTitle></CardHeader>
-            <CardContent>
-              <StatusNote status={snap.emailFailures.status} error={snap.emailFailures.error} unconfiguredHint="No email log." />
-              {snap.emailFailures.status === "ok" && (snap.emailFailures.rows.length === 0 ? (
-                <p className="text-sm text-emerald-600 flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4" /> No send failures in the last 7 days.</p>
-              ) : (
-                <div className="space-y-1.5 max-h-80 overflow-y-auto">
-                  {snap.emailFailures.rows.map((e, i) => (
-                    <div key={i} className="text-sm border-b pb-1.5 last:border-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium truncate">{e.to}</span>
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">{ago(e.at)}</span>
-                      </div>
-                      <div className="text-xs text-muted-foreground truncate">{e.subject}</div>
-                      {e.error && <div className="text-xs text-red-600 truncate">{e.error}</div>}
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-          </div>
         </div>
         </>
       )}

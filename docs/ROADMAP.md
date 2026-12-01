@@ -59,7 +59,7 @@ From the review of `{{profileFormLink}}` (cc58509fc, Nov 27, 2026):
 The nginx timing log (`deploy/nginx.conf`, group `ea-sys/nginx-timing`; CHANGELOG Nov 30, 2026).
 
 - **MED, size during a large webinar.** Attendee pages poll: chat every 3 seconds per viewer, the session every 15 to 20, presence every 30 to 40. The reviewer's estimate for 1,000 viewers is about 25,000 lines a minute, roughly 250 MB an hour, on disk and into CloudWatch, on top of the stock access.log that already writes the same requests. The disk was 58% of 50 GB on Nov 30, and both files rotate daily, so it is growth, not a danger at today's audiences. The lever if it becomes one: log the poll routes only when they are slow (a `map` on `$request_time`), or sample them (`split_clients`).
-- **LOW, wrap the queries in a command.** `npm run prod:slow`, like `prod:diagnose`. The two queries in `infra/cloudwatch/README.md` were proven on real lines on Nov 30, 2026.
+- **LOW, the card shows one day and one ranking.** The Infra page's Slowest pages card (Dec 1, 2026) is the last 24 hours ranked by the 95th percentile. Not built: a longer range, the slowest single requests with their times of day, and a `npm run prod:slow` for when the app itself is down.
 - **LOW, `/health` is not left out.** Route 53's health check asks it about every two seconds between its locations, so it is most of the log's lines (about 5 MB a day). Add `/health 0;` to the `$ea_timed` map with the next nginx change.
 - **LOW, what leaves the server.** Addresses, ids and event addresses go to CloudWatch for 30 days, and so does whatever path text a scanner sends.
 

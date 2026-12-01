@@ -374,6 +374,8 @@ parse @message "* * * * rt=* urt=* bytes=* ip=*" as at, status, method, path, rt
 
 One person's slow morning: add `| filter ip = "..."` after the `parse` line, or `| filter path like "/dashboard"`.
 
+**In the app (Dec 1, 2026):** the Infra page's "Slowest pages" card runs the second query for the last 24 hours, grouped by page with ids written `{id}` (`src/lib/infra/slow-pages.ts`), and keeps the answer ten minutes. It needs the server's role to read this group: `ea-sys/nginx-timing` is in [logs-read-policy.json](logs-read-policy.json), applied with the `put-role-policy` command in Step 2.1b. Until that is applied the card says the role may not read the log yet.
+
 Both queries were run on the first real lines on Nov 30, 2026; `sort rt desc` sorts as a number. `/health` is most of the lines: Route 53's health check asks it every 30 seconds from about fifteen places. Add `| filter path != "/health"` to leave it out.
 
 On a rebuilt server the nginx block comes with `deploy/nginx.conf`; run `bash infra/cloudwatch/setup.sh` for the agent.

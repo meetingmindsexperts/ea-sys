@@ -168,34 +168,39 @@ export type CloudWatchLogsResult = {
   partial: boolean;
 };
 
-export async function readCloudWatchLogs(
-  source: CloudWatchLogSource,
-  opts: { level: string; search: string; tail: number; sinceDate: Date | null },
-): Promise<CloudWatchLogsResult> {
-  const logGroupName = CLOUDWATCH_LOG_GROUPS[source];
-  const end = Date.now();
-  const capped = !opts.sinceDate || end - opts.sinceDate.getTime() > MAX_WINDOW_MS;
-  const start = capped ? end - MAX_WINDOW_MS : opts.sinceDate!.getTime();
+export type InsightsQueryResult = {
+  rows: ResultField[][];
+  /** True when the query hit MAX_WAIT_MS and was stopped: a partial answer. */
+  partial: boolean;
+  bytesScanned: number;
+};
 
+/**
+ * One Logs Insights query, start to finish: start it, poll until it is done,
+ * and stop it if it outlives the wait (a query left running keeps scanning,
+ * and billing, after we stop listening). Shared by the /logs viewer and the
+ * Infra page's Slowest pages card. Throws whatever StartQuery throws: a group
+ * that does not exist yet is `ResourceNotFoundException`, and what that means
+ * is the caller's to say.
+ */
+export async function runInsightsQuery(input: {
+  logGroupName: string;
+  queryString: string;
+  startMs: number;
+  endMs: number;
+  limit?: number;
+}): Promise<InsightsQueryResult> {
+  const { logGroupName } = input;
   const cw = getClient();
-  let queryId: string | undefined;
-  try {
-    ({ queryId } = await cw.send(
-      new StartQueryCommand({
-        logGroupName,
-        startTime: Math.floor(start / 1000),
-        endTime: Math.ceil(end / 1000),
-        queryString: buildInsightsQuery(opts.level, opts.search, opts.tail),
-        limit: opts.tail,
-      }),
-    ));
-  } catch (err) {
-    // The agent creates a group on its first shipped line. Until the config is
-    // applied that is a state to explain, not a failure to alarm on.
-    if ((err as { name?: string }).name !== "ResourceNotFoundException") throw err;
-    apiLogger.warn({ logGroupName }, "logs:cloudwatch-group-missing");
-    return { logs: [], source: `cloudwatch (${logGroupName} not created yet: run infra/cloudwatch/setup.sh)`, partial: false };
-  }
+  const { queryId } = await cw.send(
+    new StartQueryCommand({
+      logGroupName,
+      startTime: Math.floor(input.startMs / 1000),
+      endTime: Math.ceil(input.endMs / 1000),
+      queryString: input.queryString,
+      limit: input.limit,
+    }),
+  );
   if (!queryId) throw new Error("CloudWatch did not return a query id");
 
   const deadline = Date.now() + MAX_WAIT_MS;
@@ -222,6 +227,35 @@ export async function readCloudWatchLogs(
       apiLogger.warn({ err, queryId, logGroupName }, "logs:cloudwatch-stop-query-failed");
     });
   }
+  return { rows, partial, bytesScanned };
+}
+
+export async function readCloudWatchLogs(
+  source: CloudWatchLogSource,
+  opts: { level: string; search: string; tail: number; sinceDate: Date | null },
+): Promise<CloudWatchLogsResult> {
+  const logGroupName = CLOUDWATCH_LOG_GROUPS[source];
+  const end = Date.now();
+  const capped = !opts.sinceDate || end - opts.sinceDate.getTime() > MAX_WINDOW_MS;
+  const start = capped ? end - MAX_WINDOW_MS : opts.sinceDate!.getTime();
+
+  let result: InsightsQueryResult;
+  try {
+    result = await runInsightsQuery({
+      logGroupName,
+      queryString: buildInsightsQuery(opts.level, opts.search, opts.tail),
+      startMs: start,
+      endMs: end,
+      limit: opts.tail,
+    });
+  } catch (err) {
+    // The agent creates a group on its first shipped line. Until the config is
+    // applied that is a state to explain, not a failure to alarm on.
+    if ((err as { name?: string }).name !== "ResourceNotFoundException") throw err;
+    apiLogger.warn({ logGroupName }, "logs:cloudwatch-group-missing");
+    return { logs: [], source: `cloudwatch (${logGroupName} not created yet: run infra/cloudwatch/setup.sh)`, partial: false };
+  }
+  const { rows, partial, bytesScanned } = result;
 
   const logs = rows
     .map((row) => toLogEntry(source, insightsTimeToIso(field(row, "@timestamp")), field(row, "@message") ?? ""))

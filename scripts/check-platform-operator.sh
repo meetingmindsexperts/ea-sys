@@ -93,6 +93,7 @@ PLATFORM_SURFACES=(
   # Our host, our AWS account, our deploy history.
   "src/app/api/admin/infra/route.ts"
   "src/app/api/admin/infra/traffic/route.ts"
+  "src/app/api/admin/infra/slow-pages/route.ts"
   # Captured questions from every tenant's users.
   "src/app/api/help-chat/queries/route.ts"
   # The org override itself.

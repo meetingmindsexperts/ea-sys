@@ -8,7 +8,8 @@
       "Resource": [
         "arn:aws:logs:ap-south-1:803726282629:log-group:ea-sys/docker:*",
         "arn:aws:logs:ap-south-1:803726282629:log-group:ea-sys/app:*",
-        "arn:aws:logs:ap-south-1:803726282629:log-group:ea-sys/nginx-error:*"
+        "arn:aws:logs:ap-south-1:803726282629:log-group:ea-sys/nginx-error:*",
+        "arn:aws:logs:ap-south-1:803726282629:log-group:ea-sys/nginx-timing:*"
       ]
     },
     {
