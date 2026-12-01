@@ -160,6 +160,17 @@ export interface EmailTokenSpec {
   categories: CertificateType[];
 }
 
+/**
+ * Every placeholder name a certificate cover email FILLS: the documented ones
+ * below, plus the two aliases the resolver also knows (`eventDate`,
+ * `eventVenue`), kept so a saved email template reads right as a cover. Any
+ * other placeholder is left BLANK when the email is sent. A test keeps this
+ * in step with the resolver (email-tokens-resolver.ts).
+ */
+export function coverEmailFilledTokens(): Set<string> {
+  return new Set([...COVER_EMAIL_TOKENS.map((t) => t.token.slice(2, -2)), "eventDate", "eventVenue"]);
+}
+
 export const COVER_EMAIL_TOKENS: EmailTokenSpec[] = [
   { token: "{{recipientName}}", description: "Full attendee/speaker name (with title prefix)", categories: ["ATTENDANCE", "APPRECIATION"] },
   { token: "{{title}}", description: "Title only, e.g. Dr. (empty when none is recorded)", categories: ["ATTENDANCE", "APPRECIATION"] },

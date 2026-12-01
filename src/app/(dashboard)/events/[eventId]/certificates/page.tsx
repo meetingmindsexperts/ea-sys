@@ -101,7 +101,7 @@ import {
   eventCoverFromTemplateList,
   pickSingleCoverEmail,
 } from "@/lib/certificates/email-tokens";
-import { useEmailTemplates } from "@/hooks/use-api";
+import { useEmailTemplates, usePreviewEmailBySlug } from "@/hooks/use-api";
 import { savedCoverTemplates } from "@/lib/certificates/cover-sources";
 
 // Lazy-load the canvas editor — pdfjs-dist + react-rnd stay off the
@@ -404,6 +404,12 @@ export default function CertificatesPage() {
   // the senders resolve: the bundle template for multi-template runs, the
   // category template for one.
   const emailTemplatesQuery = useEmailTemplates(eventId);
+  const coverPreviewMutation = usePreviewEmailBySlug(eventId);
+  // A run opened from the lists (View, Resume) shows in the Issue card, which
+  // sits ABOVE them: without bringing it into view the click would seem to do
+  // nothing from far down a long history (review of f85246d3f).
+  const issueCardRef = useRef<HTMLDivElement>(null);
+  const showIssueCard = () => issueCardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   const emailTemplateRows = emailTemplatesQuery.data?.templates as
     | Array<{ slug: string; name: string; subject: string; htmlContent: string; isActive: boolean }>
     | undefined;
@@ -1710,7 +1716,7 @@ export default function CertificatesPage() {
         <TabsContent value="issue" className="space-y-6 mt-6">
           {/* Issue certificates comes FIRST (owner, Dec 1, 2026): it is what the tab
               is opened for, and the run lists under it grow with every send. */}
-          <Card>
+          <Card ref={issueCardRef} className="scroll-mt-4">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Send className="h-5 w-5" />
@@ -2284,6 +2290,7 @@ export default function CertificatesPage() {
                               ...cur,
                               ...Object.fromEntries(ids.map((id) => [id, r.id])),
                             }));
+                            showIssueCard();
                           }
                         }}
                         disabled={runTemplateIdSet(r).length === 0 || isCurrent}
@@ -2384,6 +2391,7 @@ export default function CertificatesPage() {
                               ...cur,
                               ...Object.fromEntries(ids.map((id) => [id, r.id])),
                             }));
+                            showIssueCard();
                           }
                         }}
                         disabled={runTemplateIdSet(r).length === 0 || isCurrent}
@@ -2534,6 +2542,17 @@ export default function CertificatesPage() {
             // The organiser's own saved templates (a thank-you to faculty,
             // say) can be the cover email: "Start from" in the dialog.
             savedTemplates={savedCoverTemplates(emailTemplateRows)}
+            // A saved template is shown as the email it will be, not as
+            // fields to edit: the send dialog's own preview of a certificate
+            // cover (sample details, the event's branding).
+            onPreview={(cover) =>
+              coverPreviewMutation.mutateAsync({
+                slug: "certificate",
+                certificateTemplateIds: issueTemplateIds,
+                customSubject: cover.subject,
+                customMessage: cover.body,
+              })
+            }
             onSubmit={({ emailSubject, emailBody }) => {
               if (issueTemplateIds.length === 0) return;
               issueMutation.mutate(

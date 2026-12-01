@@ -64,11 +64,10 @@ import { openEmailPreviewWindow } from "@/lib/email-preview-window";
 import { EmailTypePicker, type EmailTypePickerGroup } from "@/components/communications/email-type-picker";
 import { reportSendInvitations } from "@/components/reviewers/send-invitations-toast";
 import { formatPersonName } from "@/lib/utils";
-import { isCustomTemplateSlug } from "@/lib/email-template-slugs";
 import { sessionRoleFilterLabel } from "@/lib/session-roles";
 import { useSessionRoleDefs } from "@/hooks/use-session-roles";
 import { describeCertificateCoverSources } from "@/lib/certificates/email-tokens";
-import { coverFromSavedTemplate } from "@/lib/certificates/cover-sources";
+import { coverFromSavedTemplate, savedCoverTemplates } from "@/lib/certificates/cover-sources";
 import {
   PAYMENT_STATUS_DISPLAY_ORDER,
   PAYMENT_STATUS_LABELS,
@@ -517,7 +516,9 @@ export function BulkEmailDialog({
     subject: string;
     htmlContent: string;
   }>;
-  const customTemplates = allTemplateRows.filter((t) => t.isActive && isCustomTemplateSlug(t.slug));
+  // The organiser's own active templates: the same list the Issue tab's cover
+  // step offers (cover-sources.ts).
+  const customTemplates = savedCoverTemplates(allTemplateRows);
 
   // Two groups in the picker: the built-in emails for this audience, then the
   // organiser's own saved templates.

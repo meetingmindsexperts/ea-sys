@@ -61,7 +61,41 @@ describe("both screens copy through the same helper", () => {
     expect(read("src/components/certificates/cert-email-editor-dialog.tsx")).not.toContain("stripDocumentWrapper");
   });
 
+  it("both LIST the saved templates through the same helper too (review of f85246d3f)", () => {
+    expect(read("src/components/bulk-email-dialog.tsx")).toContain("const customTemplates = savedCoverTemplates(allTemplateRows);");
+    expect(read("src/components/bulk-email-dialog.tsx")).not.toContain("isCustomTemplateSlug");
+  });
+
+  it("a saved template is shown on the Issue tab as a preview, with no subject or body to edit", () => {
+    const dialog = read("src/components/certificates/cert-email-editor-dialog.tsx");
+    expect(dialog).toContain("const previewOnly = source !== CERTIFICATE_WORDING && Boolean(onPreview);");
+    expect(dialog).toContain("{previewOnly && <CoverPreviewPanel preview={preview} />}");
+    expect(dialog).toContain("{!previewOnly && (");
+    // The preview never runs a script from a template.
+    expect(dialog).toContain('sandbox=""');
+  });
+
   it("the Issue tab hands the dialog the organiser's saved templates", () => {
     expect(read("src/app/(dashboard)/events/[eventId]/certificates/page.tsx")).toContain("savedTemplates={savedCoverTemplates(emailTemplateRows)}");
+  });
+});
+
+describe("the placeholders a certificate email fills", () => {
+  it("are exactly the resolver's own, so the dialog's \"will be left blank\" warning cannot drift from the send", async () => {
+    const { coverEmailFilledTokens } = await import("@/lib/certificates/email-tokens");
+    const resolver = readFileSync(path.resolve(__dirname, "../..", "src/lib/certificates/email-tokens-resolver.ts"), "utf8");
+    const block = resolver.slice(resolver.indexOf("const baseTokens: Record<string, string> = {"), resolver.indexOf("// abstractTitle"));
+    const keys = [...block.matchAll(/^\s{4}(\w+):/gm)].map((m) => m[1]);
+    expect(keys.length).toBeGreaterThan(10);
+    expect([...coverEmailFilledTokens()].sort()).toEqual([...keys, "abstractTitle"].sort());
+  });
+
+  it("do not include a speaker email's own placeholders, which the dialog then names as blank", async () => {
+    const { coverEmailFilledTokens } = await import("@/lib/certificates/email-tokens");
+    const { unknownTemplateTokens } = await import("@/lib/template-tokens");
+    const blank = unknownTemplateTokens(coverEmailFilledTokens(), "Thank you {{speakerName}}", "<p>Dear {{recipientName}}, {{organizerSignature}} {{eventDate}}</p>");
+    expect(blank.sort()).toEqual(["organizerSignature", "speakerName"]);
+    // GCC Hub's "Thank you Email to Faculty" uses only placeholders that are filled.
+    expect(unknownTemplateTokens(coverEmailFilledTokens(), "{{eventName}} {{certificateType}}", "{{recipientName}} {{abstractTitle}} {{certificateSerial}} {{eventDateRange}} {{organizationName}}")).toEqual([]);
   });
 });

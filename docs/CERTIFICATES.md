@@ -1155,14 +1155,25 @@ the first 200, so every new row for that template is held back.
 The cover-email step of a manual run (`cert-email-editor-dialog.tsx`, opened by "Issue
 certificates to N people") has a **Start from** picker: "Certificate email" (the wording the
 dialog opens with: the event's category template for one certificate, the bundle template for
-several) or any of the organiser's own active saved email templates. Picking one is a COPY into
-the subject and body, as in the send dialog's "Cover email" picker; both list and copy through
-`src/lib/certificates/cover-sources.ts` (`savedCoverTemplates`, `coverFromSavedTemplate`, which
-takes only the body of a template saved as a whole document). The run stores what the fields
-hold on confirm (`CertificateIssueRun.emailSubject` / `emailBody`), so nothing changed on the
-server. Tokens resolve through the certificate resolver only: a speaker-email token such as
-`{{presentationDetails}}` in a copied template renders blank (`cert-email-token:unknown`).
+several) or any of the organiser's own active saved email templates. Both this picker and the
+send dialog's "Cover email" list and copy through `src/lib/certificates/cover-sources.ts`
+(`savedCoverTemplates`, `coverFromSavedTemplate`, which takes only the body of a template saved
+as a whole document).
+
+**A saved template is shown as a preview, not as fields** (owner, Dec 1, 2026): the subject
+field, the editor and the token list are hidden, and the email is rendered by the send dialog's
+own certificate preview (`POST /email-preview`, `slug: "certificate"`; sample details, the
+event's branding; in a sandboxed frame). Its wording is changed under Communications, Email
+Templates. "Certificate email" keeps its editor. The run stores the subject and body on confirm
+(`CertificateIssueRun.emailSubject` / `emailBody`), so nothing changed on the server.
+
+Two things the step says before a send (review of f85246d3f): the placeholders a certificate
+email does NOT fill, which would be sent blank (`coverEmailFilledTokens()` in `email-tokens.ts`,
+kept in step with the resolver by a test; a speaker email's `{{speakerName}}` or
+`{{organizerSignature}}`, for example), and a template too long for the issue route (subject
+200, body 10,000).
 
 The Issue certificates card is the FIRST card on the tab since the same day (owner); the
-auto-issue summary and the run lists follow, and a run opened from them says "Showing above".
+auto-issue summary and the run lists follow, and a run opened from them (View, Resume) says
+"Showing above" and scrolls the card into view.
 

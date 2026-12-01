@@ -11,17 +11,22 @@
  * dialog was removed on Sep 18, 2026.
  *
  * "Start from" (Dec 1, 2026): the organiser's own saved email templates can be
- * copied into the subject and body, so a thank-you email written for faculty
- * goes out WITH the certificates from here. A copy, as in the send dialog's
- * Cover email picker (src/lib/certificates/cover-sources.ts): what is sent is
- * what the fields hold on confirm.
+ * the cover email, so a thank-you email written for faculty goes out WITH the
+ * certificates from here. The copy is the send dialog's Cover email picker's
+ * (src/lib/certificates/cover-sources.ts).
+ *
+ * A saved template is shown as a PREVIEW, not as a subject and body to edit
+ * (owner, Dec 1, 2026: "no need to show subject and body when template is
+ * selected, just preview"): its wording belongs to Communications, Email
+ * Templates, and the person here is choosing an email, not writing one. The
+ * certificate wording keeps its editor.
  *
  * The Tiptap editor is lazy-loaded so pdf-lib + tiptap don't load on
  * tabs that don't need them. Matches the lazy pattern used by the
  * existing bulk-email dialog + event content editors.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +41,8 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Send } from "lucide-react";
-import { COVER_EMAIL_TOKENS } from "@/lib/certificates/email-tokens";
+import { COVER_EMAIL_TOKENS, coverEmailFilledTokens } from "@/lib/certificates/email-tokens";
+import { unknownTemplateTokens } from "@/lib/template-tokens";
 import { coverFromSavedTemplate, type SavedCoverTemplate } from "@/lib/certificates/cover-sources";
 import type { CertificateType } from "@prisma/client";
 
@@ -78,10 +84,24 @@ export interface CertEmailEditorDialogProps {
   /** The organiser's own saved email templates, offered under "Start from".
    *  None: the picker is not shown. */
   savedTemplates?: SavedCoverTemplate[];
+  /** Renders a cover email as it will arrive (sample details, the event's
+   *  branding), for the preview shown when a saved template is picked.
+   *  Without it a saved template is edited like the certificate wording. */
+  onPreview?: (cover: { subject: string; body: string }) => Promise<{ subject: string; htmlContent: string }>;
 }
+
+type CoverPreview =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; subject: string; htmlContent: string }
+  | { status: "error"; message: string };
 
 /** The picker's value for the wording the dialog opened with. */
 const CERTIFICATE_WORDING = "default";
+
+/** What the issue route accepts (its Zod schema). A saved template may be longer than either. */
+const MAX_SUBJECT = 200;
+const MAX_BODY = 10000;
 
 export function CertEmailEditorDialog({
   open,
@@ -95,6 +115,7 @@ export function CertEmailEditorDialog({
   submitting,
   onSubmit,
   savedTemplates = [],
+  onPreview,
 }: CertEmailEditorDialogProps) {
   // Local state — only persisted out on Confirm. Cancel preserves the
   // operator's pre-existing draft on the next open (parent owns
@@ -108,6 +129,11 @@ export function CertEmailEditorDialog({
   // Which wording the fields were last filled from. A later edit simply
   // differs from it: the fields are what is sent.
   const [source, setSource] = useState(CERTIFICATE_WORDING);
+  const [preview, setPreview] = useState<CoverPreview>({ status: "idle" });
+  // Only the latest pick's preview is shown: an earlier one that answers late is dropped.
+  const previewRequest = useRef(0);
+  // A saved template is previewed, not edited (when the page can render one).
+  const previewOnly = source !== CERTIFICATE_WORDING && Boolean(onPreview);
 
   // Seed from the initials only when the dialog OPENS (React 19 "store info
   // from previous renders"). Re-seeding whenever the initials change would
@@ -120,6 +146,7 @@ export function CertEmailEditorDialog({
       setSubject(initialSubject);
       setBody(initialBody);
       setSource(CERTIFICATE_WORDING);
+      setPreview({ status: "idle" });
     }
   }
 
@@ -133,6 +160,23 @@ export function CertEmailEditorDialog({
     setBody(cover.body);
     // The editor reads its content only when it mounts.
     setEditorKey((k) => k + 1);
+    const request = ++previewRequest.current;
+    if (!saved || !onPreview) {
+      setPreview({ status: "idle" });
+      return;
+    }
+    setPreview({ status: "loading" });
+    onPreview(cover).then(
+      (rendered) => {
+        if (previewRequest.current === request) setPreview({ status: "ready", subject: rendered.subject, htmlContent: rendered.htmlContent });
+      },
+      (err: unknown) => {
+        console.error("cert-cover-email:preview-failed", err);
+        if (previewRequest.current === request) {
+          setPreview({ status: "error", message: err instanceof Error ? err.message : "The preview could not be built." });
+        }
+      },
+    );
   }
 
   const tokensForCategory = useMemo(
@@ -161,7 +205,13 @@ export function CertEmailEditorDialog({
     onSubmit({ emailSubject: subjectTrimmed, emailBody: bodyTrimmed });
   }
 
-  const disabled = submitting || subject.trim().length === 0 || body.trim().length === 0;
+  // A saved template may be longer than a certificate email can be: said
+  // here, or the confirm would come back as a bare "Invalid input".
+  const tooLong = subject.trim().length > MAX_SUBJECT || body.trim().length > MAX_BODY;
+  const disabled = submitting || tooLong || subject.trim().length === 0 || body.trim().length === 0;
+  // Placeholders a certificate email does not fill (a template written for a
+  // speaker email, say) are sent BLANK: named here, before the send.
+  const blankTokens = useMemo(() => unknownTemplateTokens(coverEmailFilledTokens(), subject, body), [subject, body]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -200,11 +250,15 @@ export function CertEmailEditorDialog({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                Picking one replaces the subject and body below with a copy of it. Edit freely before sending; a token
-                this email cannot fill is left blank.
+                {previewOnly
+                  ? "This saved template is sent as it is, with the certificates attached. To change its wording, edit it under Communications → Email Templates."
+                  : "The certificate wording can be edited below. A saved template is sent as it is and shown as a preview."}
               </p>
             </div>
           )}
+          {previewOnly && <CoverPreviewPanel preview={preview} />}
+          {!previewOnly && (
+          <>
           <div className="space-y-2">
             <Label htmlFor="cert-email-subject">Subject</Label>
             <Input
@@ -267,6 +321,22 @@ export function CertEmailEditorDialog({
               ))}
             </div>
           </details>
+          </>
+          )}
+
+          {blankTokens.length > 0 && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
+              A certificate email does not fill {blankTokens.map((t) => `{{${t}}}`).join(", ")}, so{" "}
+              {blankTokens.length === 1 ? "it" : "they"} will be left blank in every email. Check the preview reads right
+              without {blankTokens.length === 1 ? "it" : "them"}, or use another wording.
+            </p>
+          )}
+          {tooLong && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
+              This email is too long to send with certificates: the subject may be up to {MAX_SUBJECT} characters and
+              the body up to {MAX_BODY.toLocaleString()}. Shorten the saved template, or use another wording.
+            </p>
+          )}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -289,3 +359,37 @@ export function CertEmailEditorDialog({
     </Dialog>
   );
 }
+
+/** A saved template as the email it will be: sample details, the event's branding. Scripts never run. */
+function CoverPreviewPanel({ preview }: { preview: CoverPreview }) {
+  if (preview.status === "idle") return null;
+  if (preview.status === "loading") {
+    return (
+      <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground" role="status">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Building the preview…
+      </div>
+    );
+  }
+  if (preview.status === "error") {
+    return (
+      <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
+        The preview could not be built ({preview.message}). The email is put together again when it is sent, so you can
+        still issue; choose it again to retry the preview.
+      </p>
+    );
+  }
+  return (
+    <div className="overflow-hidden rounded-md border">
+      <div className="border-b bg-muted/40 px-3 py-2">
+        <p className="text-xs text-muted-foreground">Preview, with sample details in place of each person&apos;s own</p>
+        <p className="truncate text-sm font-medium" title={preview.subject}>
+          Subject: {preview.subject}
+        </p>
+      </div>
+      {/* sandbox with no allowances: the branded HTML renders, scripts do not. */}
+      <iframe title="Cover email preview" sandbox="" srcDoc={preview.htmlContent} className="h-96 w-full bg-white" />
+    </div>
+  );
+}
+
