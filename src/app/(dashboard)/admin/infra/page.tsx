@@ -925,12 +925,15 @@ export default function InfraPage() {
           </>
           )}
 
-          <div className={isOperator ? "relative lg:min-h-[20rem]" : undefined}>
+          {/* min-w-0 on the CELL: it is the grid item now, so a long subject or error must not widen
+              the one-column grid below the wide breakpoint (review of b1796c9d7). */}
+          <div className={isOperator ? "relative min-w-0 lg:min-h-[20rem]" : undefined}>
           <div className={isOperator ? "flex flex-col gap-4 lg:absolute lg:inset-0" : undefined}>
           {/* Email failures */}
           <Card id="email-failures" className={`scroll-mt-4 min-w-0${isOperator ? ` ${HALF_CARD}` : ""}`}>
             <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><MailWarning className="h-4 w-4 text-primary" /> Email failures <span className="text-xs font-normal text-muted-foreground">(last 7 days)</span></CardTitle></CardHeader>
-            <CardContent className={isOperator ? HALF_CARD_BODY : undefined}>
+            {/* Reachable by keyboard: its rows are not links, and a half shows only a few of them. */}
+            <CardContent className={isOperator ? HALF_CARD_BODY : undefined} tabIndex={isOperator ? 0 : undefined} role={isOperator ? "region" : undefined} aria-label={isOperator ? "Email failures, last 7 days" : undefined}>
               <StatusNote status={snap.emailFailures.status} error={snap.emailFailures.error} unconfiguredHint="No email log." />
               {snap.emailFailures.status === "ok" && (snap.emailFailures.rows.length === 0 ? (
                 <p className="text-sm text-emerald-600 flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4" /> No send failures in the last 7 days.</p>
