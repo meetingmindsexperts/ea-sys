@@ -1191,6 +1191,57 @@ model SpeakerReimbursement {
   @@index([organizationId])
 }
 
+// ── Payee profile (Dec 1, 2026) ─────────────────────────────────────
+// A person's own payment details, kept so their NEXT reimbursement claim does
+// not ask for them again: name as on the passport, nationality, passport
+// number, bank transfer details and a passport copy.
+//
+// One row per person per organisation, keyed by ADDRESS (lower-cased), never
+// by account: most speakers never sign in, and a claim's link goes to
+// Speaker.email. A submitted claim writes it and still keeps its own signed
+// snapshot; the person may also edit it in My account once the account has
+// proven it owns the address.
+//
+// THE rule and the only writer: src/services/payee-profile-service.ts. As
+// sensitive as a claim's bank details: never on Contact, never in a list, an
+// export or an email. The passport copy is the profile's OWN file (under the
+// private reimbursements prefix), copied into a claim that reuses it, so
+// deleting a claim never takes it away.
+model PayeeProfile {
+  id             String  @id @default(cuid())
+  /// The tenant key. Required: a profile belongs to one organisation.
+  organizationId String
+  /// The person, by address: trimmed and lower-cased by the service.
+  email          String
+
+  fullName       String? // as on passport
+  nationality    String?
+  passportNumber String?
+  /// Country of residence, as the claim form asks it. Not sensitive: it only
+  /// saves the person choosing it again when the speaker record has none.
+  country        String?
+  /// The same shape as SpeakerReimbursement.bankDetails.
+  bankDetails    Json?
+
+  // The passport copy on file (null until one is given).
+  passportUrl       String?
+  passportFilename  String?
+  passportMimeType  String?
+  passportSize      Int?
+  passportUpdatedAt DateTime?
+
+  /// Which door wrote it last: "CLAIM" (a submitted reimbursement form) or
+  /// "ACCOUNT" (the person, signed in). A string so a new door needs no migration.
+  updatedVia            String
+  /// The claim that wrote it last, when a claim did (soft ref, no FK).
+  sourceReimbursementId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, email])
+}
+
 model SpeakerReimbursementDocument {
   id              String   @id @default(cuid())
   reimbursementId String

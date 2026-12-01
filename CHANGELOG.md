@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Reimbursements: a returning speaker's passport and bank details are on file, and the form only needs a signature (December 1, 2026)
+
+Owner: "a lot of speakers are submitting speaker reimbursement... they will have all the details prefilled and they just need to sign it and submit", then "store it in a table, the speaker can manage it in their account and can always edit before submitting". Production on that day: 60 claims submitted by 46 people, 11 of whom had filled the whole form on two or more events (25 of the 60 forms); all 60 were honorarium only; only 1 of the 86 claims belonged to a speaker with a sign-in.
+
+New table `PayeeProfile` (migration `20261201100000_add_payee_profile`, additive): one row per person per organisation, keyed by address, holding the passport details, the bank details and the profile's own passport copy. `src/services/payee-profile-service.ts` is its only reader and writer.
+
+- **On the emailed link.** A claim not yet filled in shows "Passport details on file" and "Bank details on file" with the numbers masked (the passport as its last 3 characters, the account as its last 4), each with Change. The link is emailed and gets forwarded, so the full numbers never reach the page: the server copies them into the claim, with its own copy of the passport file, when the form says "use these". What a claim submits is kept for the next one.
+- **Only for the same person.** Details are offered only when the speaker shares a name with the name on file: one address is sometimes used for two people.
+- **In My account.** A Payment details section on My details, for a speaker whose account has proven it owns its address: the details in full, editable, a passport copy to replace, and their claims with the link to each form. A save applies to the next claim.
+- The claim itself is unchanged for finance: the same snapshot, CSV and PDF, and the passport on every claim. The honorarium stays per event, set by the organiser.
+- Not built, by the owner's choice: flagging bank details that changed since the last claim (finance checks each claim against QuickBooks).
+
+After the deploy, once: `docker exec ea-sys-worker npx tsx scripts/backfill-payee-profiles.ts` (dry run), then `--write`, to give the people who claimed before today a profile from their latest claim. Until it is run, they simply get the full form once more.
+
+Checked in the browser on a production build of the local copy: a first claim through the full form, a second claim for the same person that came up with both parts on file and needed only a role and a signature (it stored the profile's values and its own passport copy), Change and back, and My details saving details and a passport copy that the next claim form then offered. Unit tests 18,111 passing; the row-security suite 503 passing with two new cases. Reference: docs/SPEAKER_REIMBURSEMENT.md §9, which also lists what was left out (removing saved details, a staff view, a retention period).
+
 ### Infra page: errors under the error rate, email failures beside uploads, and a Slowest pages card (December 1, 2026)
 
 Owner: "move recent errors and warning card to the top under error rate and full col layout; email errors below that but make the card next to Uploads Storage but above Deploys card", then "add the slowest pages card to infra page".

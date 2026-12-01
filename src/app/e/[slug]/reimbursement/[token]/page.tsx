@@ -12,6 +12,12 @@
  *   E — required documents (passport + a receipt per claimed expense)
  *   F — declaration + typed-name signature
  *
+ * A person who has claimed before (Dec 1, 2026) is shown a summary of the
+ * passport and bank details on file instead of the empty fields, and submits
+ * with "use these": the numbers themselves never reach this page (the link is
+ * emailed and gets forwarded), the server copies them into the claim.
+ * "Change" brings the empty fields back.
+ *
  * The server (`/api/public/events/[slug]/reimbursement/[token]`) re-validates
  * everything, including the receipt rule; this page mirrors the checks for
  * friendly inline feedback. A submitted form is locked (organizers can
@@ -28,6 +34,7 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Pencil,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -50,13 +57,14 @@ import {
   effectiveClaimLines,
   formatHonorarium,
   missingDocumentKinds,
-  reimbursementSubmitSchema,
+  reimbursementSubmitInputSchema,
   type BankDetails,
   type ClaimItemKey,
   type ClaimLine,
   type Honorarium,
   type ReimbursementCurrency,
 } from "@/lib/reimbursement/constants";
+import type { SavedDetailsSummary } from "@/lib/reimbursement/saved-details";
 import { toast } from "sonner";
 
 interface DocumentRow {
@@ -80,6 +88,9 @@ interface LoadedData {
     organizationName: string | null;
   };
   status: "PENDING" | "SUBMITTED";
+  // Payment details on file from an earlier claim, masked (Dec 1, 2026).
+  // Null when there are none, and on a claim already filled in.
+  savedDetails?: SavedDetailsSummary | null;
   submittedAt: string | null;
   // The organiser-agreed fee, rendered LOCKED (Sep 3, 2026). Null = none.
   honorarium: Honorarium | null;
@@ -170,6 +181,11 @@ export default function ReimbursementFormPage() {
   // Section D
   const [bank, setBank] = useState({ ...EMPTY_BANK });
 
+  // "Use the details on file" for the passport part (B) and the bank part (D).
+  // On when the server offered that part; "Change" turns it off.
+  const [identityFromFile, setIdentityFromFile] = useState(false);
+  const [bankFromFile, setBankFromFile] = useState(false);
+
   // Section E
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [uploadingKind, setUploadingKind] = useState<string | null>(null);
@@ -197,6 +213,8 @@ export default function ReimbursementFormPage() {
         const loaded = json as LoadedData;
         setData(loaded);
         setDocuments(loaded.documents);
+        setIdentityFromFile(Boolean(loaded.savedDetails?.identity));
+        setBankFromFile(Boolean(loaded.savedDetails?.bank));
         const p = loaded.prefill;
         setFields({
           fullName: p.fullName,
@@ -304,9 +322,13 @@ export default function ReimbursementFormPage() {
     [honorarium, expenseLines, allowedItems],
   );
   const totals = useMemo(() => computeClaimTotals(claimLines), [claimLines]);
+  const savedIdentity = data?.savedDetails?.identity ?? null;
+  const savedBank = data?.savedDetails?.bank ?? null;
+  // The passport copy on file covers the passport, as the server will count it.
+  const passportOnFile = identityFromFile && Boolean(savedIdentity?.passportCopyOnFile);
   const missingDocs = useMemo(
-    () => missingDocumentKinds(claimLines, documents.map((d) => d.kind)),
-    [claimLines, documents],
+    () => missingDocumentKinds(claimLines, [...documents.map((d) => d.kind), ...(passportOnFile ? ["PASSPORT"] : [])]),
+    [claimLines, documents, passportOnFile],
   );
 
   const handleUpload = useCallback(
@@ -373,17 +395,21 @@ export default function ReimbursementFormPage() {
       toast.error("There is nothing to claim yet: tick at least one expense.");
       return;
     }
+    // A part taken from the details on file is not sent at all: this page
+    // never had the numbers, and the server copies them in.
+    const { fullName, nationality, passportNumber, ...otherFields } = fields;
     const payload = {
-      ...fields,
+      ...otherFields,
+      ...(identityFromFile ? { useSavedIdentity: true } : { fullName, nationality, passportNumber }),
+      ...(bankFromFile ? { useSavedBank: true } : { bankDetails: bank }),
       roleAtEvent,
       // Expense lines only — the fee is injected server-side from the
       // organiser's figure, never sent from here.
       claimLines: expenseLines,
-      bankDetails: bank,
       signedName: signedName.trim(),
       declarationAccepted: declaration as true,
     };
-    const parsed = reimbursementSubmitSchema.safeParse(payload);
+    const parsed = reimbursementSubmitInputSchema.safeParse(payload);
     if (!parsed.success) {
       const flat = parsed.error.flatten();
       const errors: Record<string, string> = {};
@@ -414,11 +440,22 @@ export default function ReimbursementFormPage() {
           toast.error(
             `Please upload: ${json.missing.map((k: string) => documentKindLabel(k)).join(", ")}`,
           );
+        } else if (json?.code === "SAVED_DETAILS_UNAVAILABLE") {
+          // The details on file changed or went while the form was open: the
+          // empty fields come back and the person fills them in.
+          setIdentityFromFile(false);
+          setBankFromFile(false);
+          setData((prev) => (prev ? { ...prev, savedDetails: null } : prev));
+          toast.error(json.error);
         } else {
           toast.error(json?.error || "Failed to submit the form.");
         }
         return;
       }
+      // The passport copy the server took from the file is one of this claim's
+      // documents now: list it, or the "add more documents" list reads as if
+      // the passport were missing.
+      if (json?.attachedDocument) setDocuments((prev) => [...prev, json.attachedDocument as DocumentRow]);
       setDone(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
@@ -427,7 +464,7 @@ export default function ReimbursementFormPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [fields, rolePick, roleOther, claimLines, expenseLines, bank, signedName, declaration, missingDocs, slug, token]);
+  }, [fields, rolePick, roleOther, claimLines, expenseLines, bank, signedName, declaration, missingDocs, slug, token, identityFromFile, bankFromFile]);
 
   if (loading) {
     return (
@@ -573,6 +610,14 @@ export default function ReimbursementFormPage() {
             </div>
           ) : (
             <div className="space-y-12 [&_input]:border-slate-300 [&_input]:bg-white [&_textarea]:border-slate-300 [&_select]:border-slate-300">
+              {(savedIdentity || savedBank) && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 border-l-4 border-l-emerald-500 p-4 text-sm leading-relaxed text-slate-700">
+                  <strong className="text-slate-900">Welcome back.</strong> We kept the details from your last
+                  claim, so you do not need to enter them again. Check them below, choose your role, then sign
+                  and submit. For your security the numbers are partly hidden; choose Change to enter different
+                  ones.
+                </div>
+              )}
               {/* Section A */}
               <section>
                 <SectionHeading letter="A" title="Event Details" />
@@ -603,10 +648,27 @@ export default function ReimbursementFormPage() {
               {/* Section B */}
               <section>
                 <SectionHeading letter="B" title="Speaker / Faculty Details" />
+                {identityFromFile && savedIdentity && (
+                  <DetailsOnFile
+                    title="Passport details on file"
+                    rows={[
+                      ["Full name (as on passport)", savedIdentity.fullName],
+                      ["Nationality", savedIdentity.nationality],
+                      ["Passport number", `ending ${savedIdentity.passportEnding}`],
+                      ["Passport copy", savedIdentity.passportCopyOnFile ? "On file" : "Not on file: please upload one below"],
+                    ]}
+                    onChange={() => setIdentityFromFile(false)}
+                  />
+                )}
+                {!identityFromFile && savedIdentity && (
+                  <UseDetailsOnFile label="Use the passport details on file instead" onUse={() => setIdentityFromFile(true)} />
+                )}
                 <div className="grid sm:grid-cols-2 gap-4">
+                  {!identityFromFile && (
                   <Field label="Full name (as on passport)" required error={fieldErrors.fullName}>
                     <Input value={fields.fullName} onChange={setField("fullName")} />
                   </Field>
+                  )}
                   <Field label="Title / Designation" error={fieldErrors.designation}>
                     <Input value={fields.designation} onChange={setField("designation")} />
                   </Field>
@@ -632,6 +694,8 @@ export default function ReimbursementFormPage() {
                   <Field label="Mobile / WhatsApp number" error={fieldErrors.phone}>
                     <Input value={fields.phone} onChange={setField("phone")} />
                   </Field>
+                  {!identityFromFile && (
+                  <>
                   <Field label="Nationality" required error={fieldErrors.nationality}>
                     <CountrySelect
                       value={fields.nationality}
@@ -642,6 +706,8 @@ export default function ReimbursementFormPage() {
                   <Field label="Passport number" required error={fieldErrors.passportNumber}>
                     <Input value={fields.passportNumber} onChange={setField("passportNumber")} />
                   </Field>
+                  </>
+                  )}
                 </div>
                 <div className="mt-4">
                   <Label className="mb-2 block">
@@ -789,6 +855,21 @@ export default function ReimbursementFormPage() {
               {/* Section D */}
               <section>
                 <SectionHeading letter="D" title="Bank Transfer Details" />
+                {bankFromFile && savedBank && (
+                  <DetailsOnFile
+                    title="Bank details on file"
+                    rows={[
+                      ["Beneficiary name", savedBank.beneficiaryName],
+                      ["Bank name", savedBank.bankName],
+                      ["Account", `ending ${savedBank.accountEnding}`],
+                    ]}
+                    onChange={() => setBankFromFile(false)}
+                  />
+                )}
+                {!bankFromFile && savedBank && (
+                  <UseDetailsOnFile label="Use the bank details on file instead" onUse={() => setBankFromFile(true)} />
+                )}
+                {!bankFromFile && (
                 <div className="grid sm:grid-cols-2 gap-4">
                   <Field
                     label="Beneficiary name (full legal name of account holder)"
@@ -832,6 +913,7 @@ export default function ReimbursementFormPage() {
                     <Input value={bank.intermediaryBank} onChange={setBankField("intermediaryBank")} />
                   </Field>
                 </div>
+                )}
                 {fieldErrors.bankDetails && (
                   <p className="text-xs text-destructive mt-2">
                     Please complete the required bank fields (beneficiary name, bank name,
@@ -853,6 +935,7 @@ export default function ReimbursementFormPage() {
                     const docsOfKind = documents.filter((d) => d.kind === dk.key);
                     const required = missingDocs.includes(dk.key);
                     const uploading = uploadingKind === dk.key;
+                    const coveredByFile = dk.key === "PASSPORT" && passportOnFile && docsOfKind.length === 0;
                     return (
                       <div
                         key={dk.key}
@@ -873,6 +956,11 @@ export default function ReimbursementFormPage() {
                             {required && (
                               <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[11px] font-semibold">
                                 required
+                              </span>
+                            )}
+                            {coveredByFile && (
+                              <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[11px] font-semibold">
+                                on file from your last claim
                               </span>
                             )}
                           </span>
@@ -998,7 +1086,8 @@ export default function ReimbursementFormPage() {
               </div>
 
               <p className="text-xs leading-relaxed text-slate-500 border-t border-slate-200 pt-5">
-                Your details and documents are used for reimbursement processing only. See our{" "}
+                Your details and documents are used for reimbursement processing only. We keep your passport
+                and bank details so that your next claim does not ask for them again. See our{" "}
                 <a
                   href="https://www.meetingmindsgroup.com/privacy-policy"
                   target="_blank"
@@ -1015,6 +1104,43 @@ export default function ReimbursementFormPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The details kept from an earlier claim, as a summary: the numbers are never on this page. */
+function DetailsOnFile({ title, rows, onChange }: { title: string; rows: [string, string][]; onChange: () => void }) {
+  return (
+    <div className="mb-4 rounded-lg border border-emerald-300 bg-emerald-50/50 px-4 py-3.5">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+            <Check className="h-3 w-3" />
+          </span>
+          {title}
+        </span>
+        <Button type="button" size="sm" variant="outline" onClick={onChange}>
+          <Pencil className="mr-1.5 h-3.5 w-3.5" />
+          Change
+        </Button>
+      </div>
+      <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex flex-wrap gap-x-2">
+            <dt className="text-slate-500">{label}:</dt>
+            <dd className="font-medium text-slate-900">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** Shown once "Change" was chosen: the way back to the details on file. */
+function UseDetailsOnFile({ label, onUse }: { label: string; onUse: () => void }) {
+  return (
+    <button type="button" onClick={onUse} className="mb-3 text-sm font-medium text-primary hover:underline">
+      {label}
+    </button>
   );
 }
 

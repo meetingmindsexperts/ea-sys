@@ -29,6 +29,9 @@ import {
   REIMB_B_TOKEN,
   REIMB_DOC_A_ID,
   REIMB_DOC_B_ID,
+  PAYEE_A_ID,
+  PAYEE_B_ID,
+  SHARED_PAYEE_EMAIL,
 } from "./constants";
 
 beforeAll(() => {
@@ -121,6 +124,36 @@ describe("Reimbursement RLS (prisma/rls/reimbursement.sql) via the SET LOCAL ext
           data: { organizationId: ORG_B_ID },
         }),
       ),
+    ).rejects.toThrow(/row-level security|denied/i);
+  });
+
+  it("PayeeProfile is lane-scoped: the same address holds one profile per org, and each lane reads its own", async () => {
+    const mine = await runWithTenant(ORG_A_ID, () =>
+      db.payeeProfile.findMany({ where: { email: SHARED_PAYEE_EMAIL }, select: { id: true, organizationId: true } }),
+    );
+    expect(mine).toEqual([{ id: PAYEE_A_ID, organizationId: ORG_A_ID }]);
+    // The service's own lookup, addressed at the OTHER org's key, misses.
+    const leaked = await runWithTenant(ORG_A_ID, () =>
+      db.payeeProfile.findUnique({
+        where: { organizationId_email: { organizationId: ORG_B_ID, email: SHARED_PAYEE_EMAIL } },
+        select: { id: true },
+      }),
+    );
+    expect(leaked).toBeNull();
+    expect(await runWithTenant(ORG_A_ID, () => db.payeeProfile.findUnique({ where: { id: PAYEE_B_ID }, select: { id: true } }))).toBeNull();
+  });
+
+  it("PayeeProfile fail-closed and WITH CHECK: no lane reads nothing, and A cannot write a profile into B", async () => {
+    expect(await db.payeeProfile.findMany({ select: { id: true } })).toHaveLength(0);
+    await expect(
+      runWithTenant(ORG_A_ID, () =>
+        db.payeeProfile.create({
+          data: { id: "tenancy-payee-smuggled", organizationId: ORG_B_ID, email: "smuggled@tenancy.test", updatedVia: "CLAIM" },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security|denied/i);
+    await expect(
+      runWithTenant(ORG_A_ID, () => db.payeeProfile.update({ where: { id: PAYEE_A_ID }, data: { organizationId: ORG_B_ID } })),
     ).rejects.toThrow(/row-level security|denied/i);
   });
 

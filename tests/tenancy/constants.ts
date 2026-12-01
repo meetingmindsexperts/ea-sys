@@ -317,6 +317,13 @@ export const REIMB_A_TOKEN = "tenancy-rmtok-a-000000000000000";
 export const REIMB_B_TOKEN = "tenancy-rmtok-b-000000000000000";
 export const REIMB_DOC_A_ID = "tenancy-rmdoc-a";
 export const REIMB_DOC_B_ID = "tenancy-rmdoc-b";
+/**
+ * PayeeProfile (Dec 1, 2026): one per org on the SAME address, which the
+ * unique key (organizationId, email) allows. Each lane must see only its own.
+ */
+export const PAYEE_A_ID = "tenancy-reimb-a-payee";
+export const PAYEE_B_ID = "tenancy-reimb-b-payee";
+export const SHARED_PAYEE_EMAIL = "payee@tenancy.test";
 
 /**
  * Comms-log sweep (Domain #18): one EmailLog row per org — both tagged with

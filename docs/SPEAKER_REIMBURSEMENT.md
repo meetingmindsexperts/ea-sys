@@ -303,8 +303,112 @@ merged) and a deep link to the template editor.
 - A `speaker-reimbursement` emailType in the **bulk-email pipeline** — the
   dedicated send route is the one sender (owner: "no need", July 20 2026).
 - MCP/agent tools.
+- **Payee profile (§9):** a way for the person to REMOVE their saved details
+  (they can only change them), a staff view of a profile (staff see each
+  claim's snapshot, as before), moving a profile when staff change a speaker's
+  email (the new address simply starts without one), and a retention period
+  (with the other retention items on the GDPR backlog).
 - **Honorarium via MCP or the speaker CSV import.** `create_speaker` /
   `update_speaker` / `list_speakers` do not carry it. Exposing it means
   deciding whether an org API key (admin-equivalent everywhere) may set a
   payment figure through an agent; it is set from the console or the speaker
   page only.
+
+## 9. Payment details kept for the next claim (Dec 1, 2026)
+
+**Why.** By Dec 1, 2026, 60 claims had been submitted by 46 people, and 11 of
+them had filled the whole form on two or more events: 25 of the 60 forms.
+All 60 were honorarium only (the organiser's fee, no expense line), so for a
+returning speaker there was nothing new to type, and they still retyped their
+passport and bank details each time. Owner: "store it in a table, the speaker
+can manage it in their account and can always edit before submitting".
+
+**The table.** `PayeeProfile`: one row per person per organisation, keyed by
+ADDRESS (`@@unique([organizationId, email])`, lower-cased), never by account,
+because only 1 of the 86 claims belonged to a speaker with a sign-in. It holds
+the name as on the passport, nationality, passport number, country, the bank
+details (the claim's own shape, `storedBankDetails`) and the profile's OWN
+passport copy under `reimbursements/payee/{organizationId}/` (private, like
+every reimbursement file). Migration `20261201100000_add_payee_profile`,
+additive and idempotent. Policy in `prisma/rls/reimbursement.sql`.
+
+**The one module.** `src/services/payee-profile-service.ts` is the only code
+that reads or writes the table. Never import `db.payeeProfile` anywhere else.
+
+**On the emailed link (no sign-in).**
+
+- `GET` gives a claim not yet filled in `savedDetails`: a MASKED summary
+  (`src/lib/reimbursement/saved-details.ts`: names in full, the passport number
+  as its last 3 characters, the account as its last 4, never more than half of
+  a short number). The link is emailed and gets forwarded, so the numbers never
+  reach the page. A claim that was saved and reopened starts from its own
+  answers, as before.
+- The form shows "Passport details on file" and "Bank details on file", each
+  with **Change**, which brings the empty fields back. The parts are
+  independent: `useSavedIdentity` and `useSavedBank` on the `POST`, and a part
+  taken from the file is not sent at all (`reimbursementSubmitInputSchema`).
+- The `POST` asks the SAME function the `GET` asked (`loadSavedDetailsForClaim`),
+  so a submit can never use what the form did not offer; asking for a part that
+  is not on file is 409 `SAVED_DETAILS_UNAVAILABLE` and the form falls back to
+  the empty fields.
+- **Only for the same person.** One address is sometimes used for two people
+  (an assistant's mailbox: on production 4 of 52 addresses with more than one
+  speaker record carried different surnames). Details are offered only when a
+  name of three letters or more is shared between the speaker and the name on
+  file (`savedNameMatchesSpeaker`); otherwise nothing is offered and
+  `payee-profile:name-mismatch-not-offered` is logged.
+- **The passport copy.** A claim using the passport on file gets its OWN copy
+  of the file as a `PASSPORT` document (`attachSavedPassportToClaim`), attached
+  BEFORE the claim is taken, so finance finds the passport on the claim as on
+  any other and a claim is never submitted without one. A double submit that
+  loses the race takes its copy back. Each row owns the file it names:
+  deleting a claim never takes the profile's copy.
+- **What is kept.** After a claim is submitted, `savePayeeProfileFromClaim`
+  writes the profile from it. It never fails the claim (the claim is already
+  committed; a failure is logged). A passport uploaded ON the claim replaces
+  the copy on file; a reused one is left alone.
+- The submit audit row says which parts came from the file
+  (`changes.savedDetails`). The claim keeps its own full snapshot, so the
+  console, the CSV and the PDF are unchanged.
+
+**In My account (signed in).** The **Payment details** section on My details
+(`src/components/registrant/payment-details-card.tsx`,
+`GET/PUT /api/registrant/payee-profile`, `POST .../passport`): the person's own
+details in full, editable, a passport copy to replace, and their claims with
+the link to each form. A save applies to the NEXT claim; a submitted claim
+keeps what was signed. Rules:
+
+- The door is the account's PROOF that it owns its address (`scope.confirmed`,
+  `registrant-access.ts`), never the address alone: the profile is keyed by
+  address, and an account anyone can make on someone else's address reads and
+  writes nothing. Unconfirmed, the section appears only for an account linked
+  to a speaker record, and says to confirm the address.
+- Shown only to a speaker (a profile, or a speaker record on the address);
+  everyone else gets `available: false` and the page shows nothing.
+- The passport copy is never served back: the page is told its name.
+- A change writes an audit row (`PAYEE_PROFILE`, `UPDATE`) naming the FIELDS
+  that changed, never a value. Logs carry no value either.
+- The organisation comes from the host (`resolveRequestOrgId`). Production's
+  address resolves; plain `localhost` does not unless `DEFAULT_ORG_ID` is set,
+  so the section is hidden in local development without it.
+
+**Bank details that changed since the last claim are NOT flagged** (owner,
+Dec 1, 2026: finance checks every claim against what was submitted and against
+QuickBooks).
+
+**The people who claimed before this shipped** get a profile from their latest
+submitted claim through the same service function, run once after the deploy:
+
+```
+docker exec ea-sys-worker npx tsx scripts/backfill-payee-profiles.ts          # dry run
+docker exec ea-sys-worker npx tsx scripts/backfill-payee-profiles.ts --write  # apply
+```
+
+It never overwrites a profile, and prints counts and claim ids only.
+
+Tests: `__tests__/lib/reimbursement-saved-details.test.ts` (masking, the name
+rule, the submit schema), `__tests__/services/payee-profile-service.test.ts`,
+`__tests__/api/reimbursement-public-routes.test.ts` (the "details on file"
+block), `__tests__/api/registrant-payee-profile-route.test.ts`,
+`__tests__/lib/backfill-payee-profiles.test.ts`, and the two PayeeProfile
+cases in `tests/tenancy/reimbursement-rls.test.ts`.

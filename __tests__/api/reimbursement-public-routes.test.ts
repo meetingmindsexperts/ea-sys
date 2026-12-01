@@ -11,7 +11,15 @@
 import { createHash } from "crypto";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockDb, mockRateLimit, mockNotify, mockSendEmail, mockGetEventTemplate } = vi.hoisted(() => ({
+const { mockDb, mockRateLimit, mockNotify, mockSendEmail, mockGetEventTemplate, mockPayee } = vi.hoisted(() => ({
+  // The details on file (Dec 1, 2026): the service has its own tests; here it
+  // is a stub, so these tests say what the ROUTE does with its answers.
+  mockPayee: {
+    loadSavedDetailsForClaim: vi.fn(),
+    attachSavedPassportToClaim: vi.fn(),
+    discardAttachedPassport: vi.fn(),
+    savePayeeProfileFromClaim: vi.fn(),
+  },
   mockDb: {
     speakerReimbursement: { findUnique: vi.fn(), updateMany: vi.fn() },
     speakerReimbursementDocument: { findFirst: vi.fn(), delete: vi.fn(), create: vi.fn() },
@@ -54,6 +62,7 @@ vi.mock("@/lib/security", () => ({
   checkRateLimit: mockRateLimit,
 }));
 vi.mock("@/lib/notifications", () => ({ notifyEventAdmins: mockNotify }));
+vi.mock("@/services/payee-profile-service", () => mockPayee);
 vi.mock("@/lib/email", () => ({
   sendEmail: mockSendEmail,
   loadActiveEventTemplateRow: vi.fn(),
@@ -169,6 +178,9 @@ beforeEach(() => {
   mockRateLimit.mockReturnValue({ allowed: true, retryAfterSeconds: 0 });
   // Org bootstrap for the public routes (Domain #17) — matches baseRow's event.
   mockDb.event.findFirst.mockResolvedValue({ organizationId: "org1" });
+  mockPayee.loadSavedDetailsForClaim.mockResolvedValue(null);
+  mockPayee.savePayeeProfileFromClaim.mockResolvedValue({ ok: true, profileId: "pp1", passportSaved: false });
+  mockPayee.discardAttachedPassport.mockResolvedValue(undefined);
   mockGetEventTemplate.mockResolvedValue({
     subject: "s",
     htmlContent: "<p>{{claimSummary}}</p>",
@@ -554,5 +566,230 @@ describe("reimbursement types offered (Sep 8, 2026)", () => {
     const body = await (await GET(jsonReq(undefined), params())).json();
     expect(body.allowedItems).toEqual(["FLIGHT"]);
     expect(body.prefill.claimLines).toEqual([{ item: "FLIGHT", currency: "USD", amount: 100 }]);
+  });
+});
+
+describe("details on file from an earlier claim (Dec 1, 2026)", () => {
+  const SUMMARY = {
+    identity: { fullName: "JANE MARY DOE", nationality: "American", passportEnding: "567", passportCopyOnFile: true },
+    bank: { beneficiaryName: "Jane Doe", bankName: "Chase Bank", accountEnding: "5678" },
+    updatedAt: "2026-06-01T00:00:00.000Z",
+  };
+  const onFile = (over: Record<string, unknown> = {}) => ({
+    summary: SUMMARY,
+    identity: { fullName: "JANE MARY DOE", nationality: "American", passportNumber: "P1234567" },
+    bank: { beneficiaryName: "Jane Doe", bankName: "Chase Bank", swift: "CHASUS33", accountNumber: "12345678" },
+    passport: { url: "/uploads/reimbursements/payee/org1/p.pdf", filename: "passport.pdf", mimeType: "application/pdf", size: 900 },
+    country: "Canada",
+    ...over,
+  });
+  /** A fee-only claim with nothing uploaded: what a returning speaker opens. */
+  const freshClaim = (over: Record<string, unknown> = {}) =>
+    baseRow({
+      speaker: { ...baseRow().speaker, honorariumAmount: 1500, honorariumCurrency: "USD" },
+      documents: [],
+      ...over,
+    });
+  /** What the form sends when both parts come from the file: neither part is in the body. */
+  const savedBody = {
+    country: "United States",
+    roleAtEvent: "Speaker",
+    claimLines: [],
+    signedName: "Jane Doe",
+    declarationAccepted: true,
+    useSavedIdentity: true,
+    useSavedBank: true,
+  };
+
+  it("GET gives an untouched claim the masked summary, and never the numbers", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim());
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile());
+
+    const body = await (await GET(jsonReq(undefined), params())).json();
+    expect(body.savedDetails).toEqual(SUMMARY);
+    expect(mockPayee.loadSavedDetailsForClaim).toHaveBeenCalledWith({
+      organizationId: "org1",
+      speaker: expect.objectContaining({ email: "jane@example.com" }),
+    });
+    const sent = JSON.stringify(body);
+    expect(sent).not.toContain("P1234567");
+    expect(sent).not.toContain("12345678");
+    expect(sent).not.toContain("CHASUS33");
+    expect(body.prefill.passportNumber).toBe("");
+    expect(body.prefill.bankDetails).toBeNull();
+    // The speaker record's country wins; the last claim's only fills a gap.
+    expect(body.prefill.country).toBe("UAE");
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim({ speaker: { ...freshClaim().speaker, country: null } }));
+    expect((await (await GET(jsonReq(undefined), params())).json()).prefill.country).toBe("Canada");
+  });
+
+  it("GET offers nothing on a claim already filled in (a reopened one starts from its own answers) or submitted", async () => {
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile());
+
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim({ passportNumber: "P999", bankDetails: { bankName: "X" } }));
+    expect((await (await GET(jsonReq(undefined), params())).json()).savedDetails).toBeNull();
+
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim({ status: "SUBMITTED" }));
+    expect((await (await GET(jsonReq(undefined), params())).json()).savedDetails).toBeNull();
+
+    expect(mockPayee.loadSavedDetailsForClaim).not.toHaveBeenCalled();
+  });
+
+  it("POST with both parts from the file stores the profile's values, attaches the passport copy and needs no upload", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim());
+    mockDb.speakerReimbursement.updateMany.mockResolvedValue({ count: 1 });
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile());
+    mockPayee.attachSavedPassportToClaim.mockResolvedValue({
+      ok: true,
+      document: { id: "doc9", kind: "PASSPORT", filename: "passport.pdf", size: 900, url: "/uploads/reimbursements/evt1/x.pdf" },
+    });
+
+    const res = await POST(jsonReq(savedBody), params());
+    expect(res.status).toBe(200);
+    // The page is told which document was attached, never where it is stored.
+    expect(await res.json()).toEqual({ ok: true, attachedDocument: { id: "doc9", kind: "PASSPORT", filename: "passport.pdf", size: 900 } });
+
+    const data = mockDb.speakerReimbursement.updateMany.mock.calls[0][0].data;
+    expect(data.fullName).toBe("JANE MARY DOE");
+    expect(data.nationality).toBe("American");
+    expect(data.passportNumber).toBe("P1234567");
+    expect(data.bankDetails).toMatchObject({ beneficiaryName: "Jane Doe", bankName: "Chase Bank", swift: "CHASUS33", accountNumber: "12345678" });
+    expect(data.claimLines).toEqual([{ item: "SPEAKER_FEE", currency: "USD", amount: 1500 }]);
+
+    expect(mockPayee.attachSavedPassportToClaim).toHaveBeenCalledWith({
+      organizationId: "org1",
+      eventId: "evt1",
+      reimbursementId: "reimb1",
+      passport: onFile().passport,
+    });
+    // The copy is attached BEFORE the claim is taken: never a submitted claim without its passport.
+    expect(mockPayee.attachSavedPassportToClaim.mock.invocationCallOrder[0]).toBeLessThan(
+      mockDb.speakerReimbursement.updateMany.mock.invocationCallOrder[0],
+    );
+    expect(mockDb.auditLog.create.mock.calls[0][0].data.changes.savedDetails).toEqual({ identity: true, bank: true });
+    // Nothing new was uploaded, so the passport copy on file stays as it is.
+    expect(mockPayee.savePayeeProfileFromClaim).toHaveBeenCalledWith(expect.objectContaining({ newPassport: null }));
+  });
+
+  it("POST may take one part from the file and the other from the form", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim());
+    mockDb.speakerReimbursement.updateMany.mockResolvedValue({ count: 1 });
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile());
+    mockPayee.attachSavedPassportToClaim.mockResolvedValue({ ok: true, document: { id: "doc9", url: "/u" } });
+
+    const newBank = { beneficiaryName: "Jane Doe", bankName: "Emirates NBD", swift: "EBILAEAD", iban: "AE070331234567890123456" };
+    const res = await POST(jsonReq({ ...savedBody, useSavedBank: false, bankDetails: newBank }), params());
+    expect(res.status).toBe(200);
+    const data = mockDb.speakerReimbursement.updateMany.mock.calls[0][0].data;
+    expect(data.passportNumber).toBe("P1234567");
+    expect(data.bankDetails).toMatchObject({ bankName: "Emirates NBD", iban: "AE070331234567890123456" });
+    expect(mockPayee.savePayeeProfileFromClaim).toHaveBeenCalledWith(
+      expect.objectContaining({ bankDetails: expect.objectContaining({ bankName: "Emirates NBD" }) }),
+    );
+  });
+
+  it("POST asking for details that are not on file is refused: 409 SAVED_DETAILS_UNAVAILABLE, nothing written", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim());
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(null);
+
+    const res = await POST(jsonReq(savedBody), params());
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("SAVED_DETAILS_UNAVAILABLE");
+    expect(mockDb.speakerReimbursement.updateMany).not.toHaveBeenCalled();
+    expect(mockPayee.savePayeeProfileFromClaim).not.toHaveBeenCalled();
+
+    // The bank part alone missing is refused the same way.
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile({ bank: null }));
+    expect((await POST(jsonReq(savedBody), params())).status).toBe(409);
+    expect(mockDb.speakerReimbursement.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("POST using passport details on file that have NO copy still demands a passport upload", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim());
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile({ passport: null }));
+
+    const res = await POST(jsonReq(savedBody), params());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "MISSING_DOCUMENTS", missing: ["PASSPORT"] });
+    expect(mockDb.speakerReimbursement.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("POST does not attach the copy on file when the speaker uploaded a passport on this claim; that one becomes the copy on file", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(
+      freshClaim({ documents: [{ id: "d1", kind: "PASSPORT", filename: "new.pdf", size: 5, createdAt: new Date() }] }),
+    );
+    mockDb.speakerReimbursement.updateMany.mockResolvedValue({ count: 1 });
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile());
+    const own = { url: "/uploads/reimbursements/evt1/new.pdf", filename: "new.pdf", mimeType: "application/pdf", size: 5 };
+    mockDb.speakerReimbursementDocument.findFirst.mockResolvedValue(own);
+
+    expect((await POST(jsonReq(savedBody), params())).status).toBe(200);
+    expect(mockPayee.attachSavedPassportToClaim).not.toHaveBeenCalled();
+    expect(mockPayee.savePayeeProfileFromClaim).toHaveBeenCalledWith(expect.objectContaining({ newPassport: own }));
+  });
+
+  it("POST is refused, and no claim is taken, when the copy on file cannot be attached", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim());
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile());
+    mockPayee.attachSavedPassportToClaim.mockResolvedValue({ ok: false, code: "PASSPORT_COPY_FAILED", message: "x" });
+
+    const res = await POST(jsonReq(savedBody), params());
+    expect(res.status).toBe(500);
+    expect((await res.json()).code).toBe("PASSPORT_COPY_FAILED");
+    expect(mockDb.speakerReimbursement.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("POST that loses the double-submit race takes back the copy it attached", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(freshClaim());
+    mockDb.speakerReimbursement.updateMany.mockResolvedValue({ count: 0 });
+    mockPayee.loadSavedDetailsForClaim.mockResolvedValue(onFile());
+    const document = { id: "doc9", url: "/uploads/reimbursements/evt1/x.pdf" };
+    mockPayee.attachSavedPassportToClaim.mockResolvedValue({ ok: true, document });
+
+    expect((await POST(jsonReq(savedBody), params())).status).toBe(409);
+    expect(mockPayee.discardAttachedPassport).toHaveBeenCalledWith(document);
+    expect(mockPayee.savePayeeProfileFromClaim).not.toHaveBeenCalled();
+  });
+
+  it("an ordinary submit keeps what was typed for next time, with the passport uploaded on the claim", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(baseRow());
+    mockDb.speakerReimbursement.updateMany.mockResolvedValue({ count: 1 });
+    const own = { url: "/uploads/reimbursements/evt1/passport.pdf", filename: "passport.pdf", mimeType: "application/pdf", size: 1000 };
+    mockDb.speakerReimbursementDocument.findFirst.mockResolvedValue(own);
+
+    expect((await POST(jsonReq(validBody), params())).status).toBe(200);
+    expect(mockPayee.loadSavedDetailsForClaim).not.toHaveBeenCalled();
+    expect(mockPayee.savePayeeProfileFromClaim).toHaveBeenCalledWith({
+      organizationId: "org1",
+      email: "jane@example.com",
+      reimbursementId: "reimb1",
+      fullName: "Jane Doe",
+      nationality: "American",
+      passportNumber: "P1234567",
+      country: "United States",
+      bankDetails: expect.objectContaining({ bankName: "Chase Bank", accountNumber: "12345678", iban: null }),
+      newPassport: own,
+    });
+    expect(mockDb.auditLog.create.mock.calls[0][0].data.changes.savedDetails).toEqual({ identity: false, bank: false });
+  });
+
+  it("details that could not be kept never fail the claim", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(baseRow());
+    mockDb.speakerReimbursement.updateMany.mockResolvedValue({ count: 1 });
+    mockPayee.savePayeeProfileFromClaim.mockResolvedValue({ ok: false, code: "UNKNOWN", message: "x" });
+
+    expect((await POST(jsonReq(validBody), params())).status).toBe(200);
+    expect(mockSendEmail).toHaveBeenCalledOnce();
+  });
+
+  it("a part that is neither sent nor taken from the file is refused as invalid", async () => {
+    mockDb.speakerReimbursement.findUnique.mockResolvedValue(baseRow());
+    const { bankDetails: _bank, ...noBank } = validBody;
+    void _bank;
+    expect((await POST(jsonReq(noBank), params())).status).toBe(400);
+    const { passportNumber: _passport, ...noPassport } = validBody;
+    void _passport;
+    expect((await POST(jsonReq(noPassport), params())).status).toBe(400);
+    expect(mockDb.speakerReimbursement.updateMany).not.toHaveBeenCalled();
   });
 });

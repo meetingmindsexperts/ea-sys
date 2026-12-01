@@ -4,7 +4,9 @@
  *   GET  /api/public/events/[slug]/reimbursement/[token]
  *     → validates the token, asserts it belongs to the URL's event, returns
  *       event branding + prefill (saved snapshot if any, else the Speaker
- *       record) + uploaded documents + status.
+ *       record) + uploaded documents + status. A claim not yet filled in
+ *       also gets `savedDetails`: the MASKED summary of the payment details
+ *       this person gave on an earlier claim (Dec 1, 2026), never the numbers.
  *
  *   POST /api/public/events/[slug]/reimbursement/[token]
  *     → the full submission (sections B + C + D + F). Enforces the paper
@@ -14,7 +16,10 @@
  *       status flip is a conditional claim so double-submits can't race.
  *       On success: audit (with IP, the agreement-acceptance shape), admin
  *       notification, and a branded confirmation email to the speaker —
- *       both failure-isolated.
+ *       both failure-isolated. The passport part and the bank part may each
+ *       be taken from the details on file (`useSavedIdentity`, `useSavedBank`):
+ *       the server copies them in, and what was submitted is kept for the
+ *       person's next claim (src/services/payee-profile-service.ts).
  *
  * Rate-limited per IP + per token. Every rejection logs `{ slug, stage }`.
  */
@@ -31,12 +36,20 @@ import {
   formatHonorarium,
   missingDocumentKinds,
   readHonorarium,
-  reimbursementSubmitSchema,
+  reimbursementSubmitInputSchema,
+  storedBankDetails,
   formatClaimTotals,
   type ClaimLine,
 } from "@/lib/reimbursement/constants";
 import { loadReimbursementForSlug, resolveReimbursementEventOrg } from "@/lib/reimbursement/server";
 import { runWithTenant } from "@/lib/tenant-context";
+import {
+  attachSavedPassportToClaim,
+  discardAttachedPassport,
+  type AttachedPassport,
+  loadSavedDetailsForClaim,
+  savePayeeProfileFromClaim,
+} from "@/services/payee-profile-service";
 import { escapeHtml } from "@/lib/html";
 import {
   brandingCc,
@@ -92,7 +105,15 @@ export async function GET(req: Request, { params }: RouteParams) {
       eventSettings: row.event.settings,
       speakerClaimItems: row.speaker.reimbursementClaimItems,
     });
+    // Details on file from an earlier claim are offered only on a claim not
+    // yet filled in. One that was saved and reopened starts from its own
+    // answers, as before.
+    const untouched = row.status === "PENDING" && row.bankDetails == null && row.passportNumber == null;
+    const saved = untouched
+      ? await loadSavedDetailsForClaim({ organizationId: row.event.organizationId, speaker: row.speaker })
+      : null;
     return NextResponse.json({
+      savedDetails: saved?.summary ?? null,
       event: {
         slug: row.event.slug,
         name: row.event.name,
@@ -120,7 +141,8 @@ export async function GET(req: Request, { params }: RouteParams) {
         fullName: row.fullName ?? `${row.speaker.firstName} ${row.speaker.lastName}`.trim(),
         designation: row.designation ?? row.speaker.jobTitle ?? "",
         institution: row.institution ?? row.speaker.organization ?? "",
-        country: row.country ?? row.speaker.country ?? "",
+        // The last claim's country only fills a gap the speaker record leaves.
+        country: row.country ?? row.speaker.country ?? saved?.country ?? "",
         // Always the Speaker record, never the saved snapshot: the form
         // shows it read-only and the POST writes exactly this value, so a
         // pre-lock submission that stored a divergent address is corrected
@@ -174,7 +196,7 @@ export async function POST(req: Request, { params }: RouteParams) {
     }
 
     const body = await req.json().catch(() => null);
-    const parsed = reimbursementSubmitSchema.safeParse(body);
+    const parsed = reimbursementSubmitInputSchema.safeParse(body);
     if (!parsed.success) {
       apiLogger.warn(
         { slug, stage: "validate", errors: parsed.error.flatten() },
@@ -272,9 +294,37 @@ export async function POST(req: Request, { params }: RouteParams) {
       );
     }
 
+    // "Use the details on file" (Dec 1, 2026): asked of the same function the
+    // form's GET asks, so a submit can never use what the form did not offer.
+    const saved =
+      d.useSavedIdentity || d.useSavedBank
+        ? await loadSavedDetailsForClaim({ organizationId: row.event.organizationId, speaker: row.speaker })
+        : null;
+    const identity = d.useSavedIdentity
+      ? saved?.identity
+      : { fullName: (d.fullName ?? "").trim(), nationality: (d.nationality ?? "").trim(), passportNumber: (d.passportNumber ?? "").trim() };
+    const bank = d.useSavedBank ? saved?.bank : d.bankDetails;
+    if (!identity || !bank) {
+      apiLogger.warn(
+        { slug, reimbursementId: row.id, useSavedIdentity: !!d.useSavedIdentity, useSavedBank: !!d.useSavedBank, stage: "saved-details" },
+        "reimbursement-public:saved-details-unavailable",
+      );
+      return NextResponse.json(
+        {
+          error: "The details we had on file are no longer available. Please enter them and submit again.",
+          code: "SAVED_DETAILS_UNAVAILABLE",
+        },
+        { status: 409 },
+      );
+    }
+
     // The paper form's rule, enforced: "Expenses without receipts cannot be
     // processed" — passport copy always, plus each claimed item's receipt.
-    const uploadedKinds = row.documents.map((doc) => doc.kind);
+    // A passport copy on file covers the passport when the passport details
+    // on file are the ones being used.
+    const savedPassport = d.useSavedIdentity ? (saved?.passport ?? null) : null;
+    const hasOwnPassport = row.documents.some((doc) => doc.kind === "PASSPORT");
+    const uploadedKinds = [...row.documents.map((doc) => doc.kind), ...(savedPassport ? ["PASSPORT"] : [])];
     const missing = missingDocumentKinds(claimLines, uploadedKinds);
     if (missing.length > 0) {
       apiLogger.warn(
@@ -289,20 +339,40 @@ export async function POST(req: Request, { params }: RouteParams) {
 
     // Empty-string optionals → null so the stored snapshot is clean.
     const opt = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
-    const bank = d.bankDetails;
-    const bankDetails = {
-      beneficiaryName: bank.beneficiaryName.trim(),
-      beneficiaryAddress: opt(bank.beneficiaryAddress),
-      bankName: bank.bankName.trim(),
-      bankAddress: opt(bank.bankAddress),
-      bankCountry: opt(bank.bankCountry),
-      accountNumber: opt(bank.accountNumber),
-      iban: opt(bank.iban),
-      swift: bank.swift.trim(),
-      routingNumber: opt(bank.routingNumber),
-      sortCode: opt(bank.sortCode),
-      intermediaryBank: opt(bank.intermediaryBank),
-    };
+    const bankDetails = storedBankDetails(bank);
+
+    // The passport copy uploaded ON this claim, if any: it becomes the copy
+    // on file once the claim is in. Read before one is attached from the file.
+    const ownPassport = hasOwnPassport
+      ? await db.speakerReimbursementDocument.findFirst({
+          where: { reimbursementId: row.id, kind: "PASSPORT" },
+          orderBy: { createdAt: "desc" },
+          select: { url: true, filename: true, mimeType: true, size: true },
+        })
+      : null;
+    // A claim using the passport on file gets its own copy of it, so finance
+    // finds the passport on the claim like on any other. Before the claim is
+    // taken: a claim must never be submitted without its passport.
+    let attached: AttachedPassport | null = null;
+    if (savedPassport && !hasOwnPassport) {
+      const copy = await attachSavedPassportToClaim({
+        organizationId: row.event.organizationId,
+        eventId: row.eventId,
+        reimbursementId: row.id,
+        passport: savedPassport,
+      });
+      if (!copy.ok) {
+        apiLogger.error({ slug, reimbursementId: row.id, code: copy.code, stage: "saved-passport" }, "reimbursement-public:saved-passport-not-attached");
+        return NextResponse.json(
+          {
+            error: "We could not attach the passport copy we have on file. Please upload a copy and submit again.",
+            code: copy.code,
+          },
+          { status: 500 },
+        );
+      }
+      attached = copy.document;
+    }
 
     // Conditional claim on PENDING: a double-click / two-tab race submits
     // exactly once — the loser lands in the count===0 branch.
@@ -310,7 +380,7 @@ export async function POST(req: Request, { params }: RouteParams) {
       where: { id: row.id, status: "PENDING" },
       data: {
         status: "SUBMITTED",
-        fullName: d.fullName.trim(),
+        fullName: identity.fullName,
         designation: opt(d.designation),
         institution: opt(d.institution),
         country: d.country.trim(),
@@ -319,8 +389,8 @@ export async function POST(req: Request, { params }: RouteParams) {
         // what gets snapshotted is the canonical address, not user input.
         email: row.speaker.email.trim().toLowerCase(),
         phone: opt(d.phone),
-        nationality: d.nationality.trim(),
-        passportNumber: d.passportNumber.trim(),
+        nationality: identity.nationality,
+        passportNumber: identity.passportNumber,
         roleAtEvent: d.roleAtEvent.trim(),
         claimLines,
         bankDetails,
@@ -330,6 +400,8 @@ export async function POST(req: Request, { params }: RouteParams) {
       },
     });
     if (count === 0) {
+      // The winner attached its own copy; this one belongs to no submission.
+      if (attached) await discardAttachedPassport(attached);
       apiLogger.warn({ slug, reimbursementId: row.id, stage: "claim-lost" }, "reimbursement-public:submit-race-lost");
       return NextResponse.json(
         { error: "This form has already been submitted.", code: "ALREADY_SUBMITTED" },
@@ -354,6 +426,8 @@ export async function POST(req: Request, { params }: RouteParams) {
             claimLines,
             totals: formatClaimTotals(claimLines),
             documents: uploadedKinds,
+            // Which parts came from the details on file rather than the form.
+            savedDetails: { identity: !!d.useSavedIdentity, bank: !!d.useSavedBank },
             ip,
           },
           ipAddress: ip,
@@ -361,7 +435,21 @@ export async function POST(req: Request, { params }: RouteParams) {
       })
       .catch((err) => apiLogger.error({ err, reimbursementId: row.id }, "reimbursement-public:audit-failed"));
 
-    const speakerDisplayName = d.fullName.trim();
+    // Kept for the person's next claim. Never fails this one: the service
+    // logs its own failure and the claim is already committed.
+    await savePayeeProfileFromClaim({
+      organizationId: row.event.organizationId,
+      email: row.speaker.email,
+      reimbursementId: row.id,
+      fullName: identity.fullName,
+      nationality: identity.nationality,
+      passportNumber: identity.passportNumber,
+      country: d.country.trim(),
+      bankDetails,
+      newPassport: ownPassport,
+    });
+
+    const speakerDisplayName = identity.fullName;
     const totals = formatClaimTotals(claimLines) || "None";
 
     // In-app notification for the org's admins/organizers (failure-isolated
@@ -436,7 +524,10 @@ export async function POST(req: Request, { params }: RouteParams) {
     }
 
     apiLogger.info({ slug, reimbursementId: row.id, totals }, "reimbursement-public:submitted");
-    return NextResponse.json({ ok: true });
+    // The passport copy taken from the file, so the page can list it with the
+    // claim's other documents. Never its stored path.
+    const attachedDocument = attached && { id: attached.id, kind: attached.kind, filename: attached.filename, size: attached.size };
+    return NextResponse.json({ ok: true, attachedDocument });
     });
   } catch (err) {
     apiLogger.error({ err }, "reimbursement-public:submit-failed");

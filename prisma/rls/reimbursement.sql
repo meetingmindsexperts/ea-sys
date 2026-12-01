@@ -32,3 +32,15 @@ CREATE POLICY speakerreimbursementdocument_tenant_isolation ON "SpeakerReimburse
   FOR ALL TO PUBLIC
   USING ("organizationId" = current_setting('app.current_org', true))
   WITH CHECK ("organizationId" = current_setting('app.current_org', true));
+
+-- PayeeProfile (Dec 1, 2026): a person's own payment details, one row per
+-- person per organisation. A direct tenant column (required, never derived),
+-- so the policy is the flat one. Its unique key is (organizationId, email):
+-- the same address may hold a profile in two organisations, and each lane
+-- sees only its own.
+ALTER TABLE "PayeeProfile" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS payeeprofile_tenant_isolation ON "PayeeProfile";
+CREATE POLICY payeeprofile_tenant_isolation ON "PayeeProfile"
+  FOR ALL TO PUBLIC
+  USING ("organizationId" = current_setting('app.current_org', true))
+  WITH CHECK ("organizationId" = current_setting('app.current_org', true));

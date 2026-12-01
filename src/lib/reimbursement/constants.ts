@@ -160,6 +160,44 @@ export const bankDetailsSchema = z
   });
 export type BankDetails = z.infer<typeof bankDetailsSchema>;
 
+/** Bank details as they are STORED: every field present, trimmed, an empty optional as null. */
+export type StoredBankDetails = Record<keyof BankDetails, string | null>;
+
+/**
+ * THE stored shape of bank details, for a claim's snapshot and for a payee
+ * profile alike, so the two never differ by a missing key or a stray space.
+ */
+export function storedBankDetails(bank: BankDetails): StoredBankDetails {
+  const opt = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
+  return {
+    beneficiaryName: bank.beneficiaryName.trim(),
+    beneficiaryAddress: opt(bank.beneficiaryAddress),
+    bankName: bank.bankName.trim(),
+    bankAddress: opt(bank.bankAddress),
+    bankCountry: opt(bank.bankCountry),
+    accountNumber: opt(bank.accountNumber),
+    iban: opt(bank.iban),
+    swift: bank.swift.trim(),
+    routingNumber: opt(bank.routingNumber),
+    sortCode: opt(bank.sortCode),
+    intermediaryBank: opt(bank.intermediaryBank),
+  };
+}
+
+/**
+ * What a person saves on their own payee profile in My account (Dec 1, 2026):
+ * the passport part and the bank part of the claim form, checked as the form
+ * checks them. Country is the form's "Country" and may be left empty here.
+ */
+export const payeeProfileInputSchema = z.object({
+  fullName: z.string().trim().min(2).max(200),
+  nationality: z.string().trim().min(2).max(100),
+  passportNumber: z.string().trim().min(3).max(50),
+  country: z.string().trim().max(100).optional().or(z.literal("")),
+  bankDetails: bankDetailsSchema,
+});
+export type PayeeProfileInput = z.infer<typeof payeeProfileInputSchema>;
+
 /**
  * Section D labels in form order. Shared by the console's review dialog and the
  * reimbursement PDF so the document finance files cannot label a field
@@ -213,6 +251,36 @@ export const reimbursementSubmitSchema = z.object({
   declarationAccepted: z.literal(true),
 });
 export type ReimbursementSubmit = z.infer<typeof reimbursementSubmitSchema>;
+
+/**
+ * What the public form SENDS (Dec 1, 2026). The same body, except that a
+ * person whose payment details are on file from an earlier claim may say
+ * "use those" for the passport part, the bank part, or both, and then does not
+ * send that part at all: the link never held the full numbers, so the server
+ * copies them from the profile (src/services/payee-profile-service.ts).
+ * Without a flag, the part is required exactly as before.
+ */
+export const reimbursementSubmitInputSchema = reimbursementSubmitSchema
+  .omit({ fullName: true, nationality: true, passportNumber: true, bankDetails: true })
+  .extend({
+    useSavedIdentity: z.boolean().optional(),
+    useSavedBank: z.boolean().optional(),
+    fullName: reimbursementSubmitSchema.shape.fullName.optional(),
+    nationality: reimbursementSubmitSchema.shape.nationality.optional(),
+    passportNumber: reimbursementSubmitSchema.shape.passportNumber.optional(),
+    bankDetails: bankDetailsSchema.optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.useSavedIdentity) {
+      for (const key of ["fullName", "nationality", "passportNumber"] as const) {
+        if (v[key] === undefined) ctx.addIssue({ code: "custom", path: [key], message: "Required" });
+      }
+    }
+    if (!v.useSavedBank && v.bankDetails === undefined) {
+      ctx.addIssue({ code: "custom", path: ["bankDetails"], message: "Required" });
+    }
+  });
+export type ReimbursementSubmitInput = z.infer<typeof reimbursementSubmitInputSchema>;
 
 // ── Pure helpers ──────────────────────────────────────────────────────
 

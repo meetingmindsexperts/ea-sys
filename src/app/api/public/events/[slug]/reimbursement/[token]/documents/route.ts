@@ -18,22 +18,11 @@ import { db } from "@/lib/db";
 import { apiLogger } from "@/lib/logger";
 import { checkRateLimit, getClientIp } from "@/lib/security";
 import { documentKindSchema, MAX_REIMBURSEMENT_DOCUMENTS } from "@/lib/reimbursement/constants";
+import { magicMatches, REIMBURSEMENT_DOC_MAX_SIZE, REIMBURSEMENT_DOC_TYPES } from "@/lib/reimbursement/document-files";
 import { loadReimbursementForSlug, resolveReimbursementEventOrg } from "@/lib/reimbursement/server";
 import { runWithTenant } from "@/lib/tenant-context";
 
 type RouteParams = { params: Promise<{ slug: string; token: string }> };
-
-export const REIMBURSEMENT_DOC_MAX_SIZE = 10 * 1024 * 1024;
-
-const ALLOWED: Record<string, { ext: string; magic: number[][] }> = {
-  "application/pdf": { ext: "pdf", magic: [[0x25, 0x50, 0x44, 0x46, 0x2d]] }, // %PDF-
-  "image/jpeg": { ext: "jpg", magic: [[0xff, 0xd8, 0xff]] },
-  "image/png": { ext: "png", magic: [[0x89, 0x50, 0x4e, 0x47]] },
-};
-
-function magicMatches(buf: Buffer, magics: number[][]): boolean {
-  return magics.some((magic) => buf.length >= magic.length && magic.every((b, i) => buf[i] === b));
-}
 
 export async function POST(req: Request, { params }: RouteParams) {
   try {
@@ -92,7 +81,7 @@ export async function POST(req: Request, { params }: RouteParams) {
       apiLogger.warn({ slug, reimbursementId: row.id, stage: "bad-kind" }, "reimbursement-upload:invalid-kind");
       return NextResponse.json({ error: "Invalid document kind" }, { status: 400 });
     }
-    const allowed = ALLOWED[file.type];
+    const allowed = REIMBURSEMENT_DOC_TYPES[file.type];
     if (!allowed) {
       apiLogger.warn(
         { slug, reimbursementId: row.id, claimedType: file.type, stage: "mime" },

@@ -135,6 +135,7 @@ import {
   REIMB_B_TOKEN,
   REIMB_DOC_A_ID,
   REIMB_DOC_B_ID,
+  SHARED_PAYEE_EMAIL,
   EMAIL_LOG_A_ID,
   EMAIL_LOG_B_ID,
   EMAIL_LOG_NULLORG_ID,
@@ -899,6 +900,21 @@ async function seedOrg(
         mimeType: "application/pdf",
         size: 1024,
       },
+    });
+    // PayeeProfile (Dec 1, 2026): the same address in each org. No FK to the
+    // organisation, so an upsert keeps a re-seed from colliding with itself.
+    const payee = {
+      organizationId: orgId,
+      email: SHARED_PAYEE_EMAIL,
+      fullName: "Tenancy Payee",
+      nationality: "Testland",
+      passportNumber: `P-${orgId}`,
+      updatedVia: "CLAIM",
+    };
+    await db.payeeProfile.upsert({
+      where: { id: `${reimbursement.id}-payee` },
+      create: { id: `${reimbursement.id}-payee`, ...payee },
+      update: payee,
     });
   }
 
