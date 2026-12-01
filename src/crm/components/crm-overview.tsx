@@ -147,7 +147,7 @@ export function CrmOverview() {
         <p className="text-sm text-muted-foreground">
           Your follow-ups, deals that need a nudge, and the pipeline at a glance.
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Tasks has no tab of its own (owner, Dec 1, 2026): it is reached from here and from Deals. */}
           <Button asChild variant="outline" size="sm">
             <Link href="/crm/tasks">

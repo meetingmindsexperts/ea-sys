@@ -59,7 +59,7 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
           <CrmNotificationBell />
         </div>
 
-        {/* Ten tabs never fit a phone: the strip scrolls sideways and no tab shrinks (CRM product review 7.1). */}
+        {/* The tabs never fit a phone: the strip scrolls sideways and no tab shrinks (CRM product review 7.1). */}
         <nav className="-mb-px mt-1 flex gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="CRM sections">
           {tabs.map((tab) => {
             const active = tab.exact ? pathname === tab.href : pathname.startsWith(tab.href);

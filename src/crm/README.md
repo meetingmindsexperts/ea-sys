@@ -144,8 +144,8 @@ src/crm/
 src/app/api/crm/*                REST surface — deals/companies/contacts/tasks/notes/pipeline-stages
                                  + activity (per-record) + activity/{feed,export} (org-wide + CSV),
                                  reps, events-lite, reports, sponsor-email/{recipients,send}
-src/app/(dashboard)/crm/*        tabbed shell (Home · Deals · Accounts · Contacts · Inbox · Tasks · Reports
-                                 · Activity · Products · Templates) + Home (page.tsx → crm-overview) + list pages
+src/app/(dashboard)/crm/*        tabbed shell (Home · Deals · Accounts · Projects · Contacts · Inbox · Reports
+                                 · Activity · Products · Templates; Tasks is reached by a button on Home and Deals) + Home (page.tsx → crm-overview) + list pages
                                  + RECORD PAGES /{deals,accounts,contacts}/[id]
 scripts/reconcile-crm-pipeline.ts  one-off: bring an org's pipeline to the current stage list
 worker/jobs/crm-reminders.ts     the cron shim that calls reminders-worker
