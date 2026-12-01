@@ -82,6 +82,7 @@ SWEPT=(
   "src/app/api/events/[eventId]/abstracts/reviewer-assignments/route.ts"
   "src/app/api/events/[eventId]/abstracts/bulk-update/route.ts"
   "src/app/api/events/[eventId]/abstracts/make-presenters/route.ts"
+  "src/app/api/events/[eventId]/abstracts/[abstractId]/author/route.ts"
   "src/app/api/events/[eventId]/abstracts/[abstractId]/resend-confirmation/route.ts"
   "src/app/api/events/[eventId]/abstracts/[abstractId]/presenter-agreement/email/route.ts"
   "src/app/api/events/[eventId]/submission-shares/route.ts"

@@ -274,6 +274,7 @@ SWEPT_ROUTE_FILES=(
   "src/app/api/events/[eventId]/abstracts/[abstractId]/reviewers/[userId]/route.ts"    # Abstract (July 31, 2026)
   "src/app/api/events/[eventId]/abstracts/reviewer-assignments/route.ts"               # Abstract, bulk reviewer assignment (Nov 12, 2026)
   "src/app/api/events/[eventId]/abstracts/bulk-update/route.ts"                        # Abstract, bulk status and type (Nov 19, 2026)
+  "src/app/api/events/[eventId]/abstracts/[abstractId]/author/route.ts"                # Abstract, change author (Dec 1, 2026)
   "src/app/api/events/[eventId]/abstracts/[abstractId]/presenter-agreement/email/route.ts" # Abstract — resource-org (July 31, 2026)
   "src/app/api/events/[eventId]/abstracts/my-profile/route.ts"                         # Abstract — resource-org (July 31, 2026)
   # Sessions/Tracks sweep (July 31, 2026) — Domain #12. RESOURCE-org routes

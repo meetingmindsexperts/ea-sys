@@ -42,6 +42,7 @@ import { organiserTypeWrite } from "@/lib/abstract-requested-type";
 import { notifyAbstractStatusChange } from "@/lib/abstract-notifications";
 import { REVIEWABLE_ABSTRACT_STATUSES as REVIEWABLE_STATUS_LIST, isOwnAbstract, mustConfirmEmailToReview, reviewerPoolIds } from "@/lib/abstract-reviewer-access";
 import { recommendableFormats, recommendedFormatLabel, type RecommendedFormatValue } from "@/lib/recommended-formats";
+import { AUTHOR_CHANGE_REFUSAL_WORDS, authorChangeRefusal, type AuthorChangeRefusal } from "@/lib/abstract-author-change";
 
 // ── Input / Result types ─────────────────────────────────────────────────────
 
@@ -1680,5 +1681,132 @@ export async function unassignReviewersBulk(input: BulkReviewerInput): Promise<B
   } catch (err) {
     apiLogger.error({ err, msg: "bulk-unassign-reviewers:failed", eventId, source: input.source });
     return { ok: false, code: "UNKNOWN", message: "Failed to remove reviewers" };
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Change author (Dec 1, 2026).
+//
+// Gives an abstract to another speaker record on the same event. The rule for
+// which abstracts can move is src/lib/abstract-author-change.ts; this adds the
+// two checks that need the database and does the one write. Nobody is emailed.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface ChangeAbstractAuthorInput {
+  eventId: string;
+  organizationId: string;
+  /** The organiser making the change. */
+  userId: string;
+  abstractId: string;
+  /** The speaker record, on this event, that becomes the author. */
+  speakerId: string;
+  source: "rest" | "mcp" | "agent" | "api";
+  requestIp?: string;
+}
+
+export type ChangeAbstractAuthorErrorCode =
+  | "ABSTRACT_NOT_FOUND"
+  | "SPEAKER_NOT_FOUND"
+  | "SAME_AUTHOR"
+  | AuthorChangeRefusal
+  | "NEW_AUTHOR_REVIEWS_IT"
+  | "CHANGED_MEANWHILE"
+  | "UNKNOWN";
+
+export type ChangeAbstractAuthorResult =
+  | {
+      ok: true;
+      abstract: { id: string; serialId: number | null; speakerId: string };
+      previousSpeakerId: string;
+      author: { id: string; firstName: string; lastName: string };
+    }
+  | { ok: false; code: ChangeAbstractAuthorErrorCode; message: string };
+
+const AUTHOR_SELECT = { id: true, firstName: true, lastName: true, email: true, userId: true } as const;
+
+export async function changeAbstractAuthor(input: ChangeAbstractAuthorInput): Promise<ChangeAbstractAuthorResult> {
+  const { eventId, organizationId, abstractId, speakerId } = input;
+  const refuse = (code: ChangeAbstractAuthorErrorCode, message: string): ChangeAbstractAuthorResult => {
+    apiLogger.warn({ msg: "abstract-author:change-rejected", code, eventId, abstractId, speakerId, userId: input.userId, source: input.source });
+    return { ok: false, code, message };
+  };
+  try {
+    const [abstract, newAuthor, assigned, reviewed] = await Promise.all([
+      db.abstract.findFirst({
+        where: { id: abstractId, eventId, event: { organizationId } },
+        select: { id: true, serialId: true, status: true, speakerId: true, eventSession: { select: { id: true } } },
+      }),
+      db.speaker.findFirst({ where: { id: speakerId, eventId, event: { organizationId } }, select: AUTHOR_SELECT }),
+      db.abstractReviewer.findMany({ where: { abstractId }, select: { userId: true, user: { select: { email: true } } } }),
+      db.abstractReviewSubmission.findMany({ where: { abstractId }, select: { reviewerUserId: true, reviewer: { select: { email: true } } } }),
+    ]);
+    if (!abstract) return refuse("ABSTRACT_NOT_FOUND", "Abstract not found");
+    if (!newAuthor) return refuse("SPEAKER_NOT_FOUND", "That person is not a speaker on this event");
+    if (abstract.speakerId === newAuthor.id) return refuse("SAME_AUTHOR", "That person is already this abstract's author");
+
+    const refusal = authorChangeRefusal({ status: abstract.status, onProgramme: abstract.eventSession !== null });
+    if (refusal) return refuse(refusal, AUTHOR_CHANGE_REFUSAL_WORDS[refusal]);
+
+    // Nobody reviews their own abstract (isOwnAbstract, the rule the assignment
+    // asks): a reviewer of this one, assigned or already submitted, cannot
+    // become its author. The organiser removes the assignment first.
+    const reviewers = [
+      ...assigned.map((r) => ({ id: r.userId, email: r.user.email })),
+      ...reviewed.map((r) => ({ id: r.reviewerUserId, email: r.reviewer.email })),
+    ];
+    if (reviewers.some((reviewer) => isOwnAbstract(newAuthor, reviewer))) {
+      return refuse(
+        "NEW_AUTHOR_REVIEWS_IT",
+        `${newAuthor.firstName} ${newAuthor.lastName} is a reviewer of this abstract. Remove them as its reviewer first.`,
+      );
+    }
+
+    // Guarded on what was read: a status change or another move in between
+    // matches nothing, and the organiser is told to look again.
+    const moved = await db.abstract.updateMany({
+      where: { id: abstractId, eventId, speakerId: abstract.speakerId, status: abstract.status },
+      data: { speakerId: newAuthor.id },
+    });
+    if (moved.count === 0) {
+      return refuse("CHANGED_MEANWHILE", "This abstract changed while you were working. Reload and try again.");
+    }
+
+    apiLogger.info({
+      msg: "abstract-author:changed",
+      eventId,
+      abstractId,
+      fromSpeakerId: abstract.speakerId,
+      toSpeakerId: newAuthor.id,
+      userId: input.userId,
+      source: input.source,
+    });
+    db.auditLog
+      .create({
+        data: {
+          eventId,
+          userId: input.userId,
+          action: "CHANGE_AUTHOR",
+          entityType: "Abstract",
+          entityId: abstractId,
+          changes: {
+            source: input.source,
+            fromSpeakerId: abstract.speakerId,
+            toSpeakerId: newAuthor.id,
+            status: abstract.status,
+            ...(input.requestIp ? { ip: input.requestIp } : {}),
+          },
+        },
+      })
+      .catch((err) => apiLogger.error({ err, eventId, abstractId }, "abstract-author:audit-log-failed"));
+
+    return {
+      ok: true,
+      abstract: { id: abstract.id, serialId: abstract.serialId, speakerId: newAuthor.id },
+      previousSpeakerId: abstract.speakerId,
+      author: { id: newAuthor.id, firstName: newAuthor.firstName, lastName: newAuthor.lastName },
+    };
+  } catch (err) {
+    apiLogger.error({ err, msg: "abstract-author:change-failed", eventId, abstractId, speakerId, source: input.source });
+    return { ok: false, code: "UNKNOWN", message: "Failed to change the author" };
   }
 }

@@ -41,6 +41,7 @@ import Link from "next/link";
 import { abstractStatusColor, abstractStatusLabel } from "../../abstract-enums";
 import { AbstractReviewersCard } from "@/components/abstracts/abstract-reviewers-card";
 import { PresenterAgreementCard } from "@/components/abstracts/presenter-agreement-card";
+import { ChangeAuthorButton } from "@/components/abstracts/change-author-dialog";
 import { CoAuthorFields } from "@/components/abstracts/co-author-fields";
 import { abstractErrorMessage, normalizeCoAuthors, prepareCoAuthorsForSubmit } from "@/lib/abstract-coauthors";
 import { useCan } from "@/hooks/use-can";
@@ -144,6 +145,7 @@ function EditForm({ abstract, eventId, abstractId, tracks }: {
   const titleBlocked = exceedsAbstractLimit(titleWords, limits.maxTitleWords, originalTitleWords);
   const limitBlocked = contentBlocked || titleBlocked;
   const speaker = abstract.speaker as {
+    id: string;
     firstName: string;
     lastName: string;
     email: string;
@@ -575,6 +577,15 @@ function EditForm({ abstract, eventId, abstractId, tracks }: {
                       {speaker.additionalEmail} <span>(additional, copied on emails)</span>
                     </p>
                   )}
+                  {/* Self-hides unless the reader may edit abstracts and this one can move. */}
+                  <ChangeAuthorButton
+                    eventId={eventId}
+                    abstractId={abstractId}
+                    abstractLabel={formatAbstractSerial(abstract.serialId as number)}
+                    author={speaker}
+                    status={status}
+                    onProgramme={Boolean(abstract.eventSession)}
+                  />
                 </div>
               )}
             </CardContent>

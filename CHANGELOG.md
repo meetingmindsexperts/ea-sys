@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Abstracts: an organiser can give an abstract to another author (December 1, 2026)
+
+Owner: "can we move abstract from one author to another?". An abstract's author was fixed when it was created; the only way to move one was to create it again under the other person and delete the original, losing its reviews, reviewer assignments and number. On MEHF2027, 32 of 118 authors hold more than one abstract, which is what colleagues submitting for each other looks like.
+
+**Change author** now sits under the author on the abstract's page, for anyone who may edit abstracts (`abstracts.update`). It lists the people on the event's Speakers page (name and address, searchable), and on confirming moves the one link. The reviews, reviewers, number, co-authors and status stay with the abstract; the old author stops seeing it and the new one starts; nobody is emailed; an audit row (`CHANGE_AUTHOR`) records who moved it, from whom, to whom.
+
+The rule is `src/lib/abstract-author-change.ts`: a move is offered while the abstract is Submitted, Under review, Revision requested or Not accepted. A draft (the author's private work), an accepted abstract, a withdrawn one and one with a session on the programme are refused: at acceptance the presenter agreement, a Complimentary registration and the programme place attach to the person and would not follow. The service (`changeAbstractAuthor`) also refuses a new author who is assigned to review the abstract or has reviewed it, and a move that lost a race with a status change. The per-author limit is not asked, as when an organiser adds an abstract on someone's behalf. `PUT /api/events/{id}/abstracts/{abstractId}/author`, 60 attempts an hour per person. The assistant has no tool for it.
+
+Checked in the browser on the local copy with a temporary organiser, two speaker records and one Not accepted abstract: the button under the author, the search by address, the move, the page then naming the new author, the database link and the audit row; signed in as the new author the abstract was on their list, and their own attempt to move it back was refused (403). Screenshots: `screenshots/2026-12-01-change-author/`.
+
 ### Certificates, Issue tab: start the cover email from a saved template, and the Issue card comes first (December 1, 2026)
 
 Owner, for GCC Hub: "Richard wants to send [the thank-you email for faculty] and the CME certificate attached", then, of the Issue tab, "build it here" and "move issue certificates card to the top".
