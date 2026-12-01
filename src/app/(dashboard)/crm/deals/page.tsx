@@ -17,8 +17,9 @@ import { useCan } from "@/hooks/use-can";
  * redacted number can't be binary-searched through a filter).
  */
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, Columns3, Handshake, Mail, Plus, Tag, Upload, X } from "lucide-react";
+import { Archive, CheckSquare, Columns3, Handshake, Mail, Plus, Tag, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EventCombobox } from "@/crm/components/event-combobox";
@@ -117,36 +118,45 @@ function DealsPageInner() {
         <p className="text-sm text-muted-foreground">
           {canWrite ? "Drag a card to move it through the pipeline." : "Read-only."}
         </p>
-        {canWrite && (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setImportOpen(true)}>
-              <Upload className="mr-2 h-4 w-4" />
-              Import CSV
-            </Button>
-            <Button variant="outline" onClick={() => setManageStagesOpen(true)}>
-              <Columns3 className="mr-2 h-4 w-4" />
-              Manage stages
-            </Button>
-            <Button variant="outline" onClick={() => setManageDealTypesOpen(true)}>
-              <Tag className="mr-2 h-4 w-4" />
-              Deal types
-            </Button>
-            <Button
-              variant="outline"
-              className={cn(!!eventId && CRM_CTA.email)}
-              disabled={!eventId}
-              title={eventId ? "Email this event's sponsors" : "Pick an event to email its sponsors"}
-              onClick={() => setSponsorEmailOpen(true)}
-            >
-              <Mail className="mr-2 h-4 w-4" />
-              Email sponsors
-            </Button>
-            <Button className="btn-gradient text-white shadow-sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              New deal
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Tasks has no tab of its own (owner, Dec 1, 2026): it is reached from here and from Home. */}
+          <Button asChild variant="outline">
+            <Link href="/crm/tasks">
+              <CheckSquare className="mr-2 h-4 w-4" />
+              Tasks
+            </Link>
+          </Button>
+          {canWrite && (
+            <>
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <Upload className="mr-2 h-4 w-4" />
+                Import CSV
+              </Button>
+              <Button variant="outline" onClick={() => setManageStagesOpen(true)}>
+                <Columns3 className="mr-2 h-4 w-4" />
+                Manage stages
+              </Button>
+              <Button variant="outline" onClick={() => setManageDealTypesOpen(true)}>
+                <Tag className="mr-2 h-4 w-4" />
+                Deal types
+              </Button>
+              <Button
+                variant="outline"
+                className={cn(!!eventId && CRM_CTA.email)}
+                disabled={!eventId}
+                title={eventId ? "Email this event's sponsors" : "Pick an event to email its sponsors"}
+                onClick={() => setSponsorEmailOpen(true)}
+              >
+                <Mail className="mr-2 h-4 w-4" />
+                Email sponsors
+              </Button>
+              <Button className="btn-gradient text-white shadow-sm" onClick={() => setCreateOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                New deal
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* ── Filter bar ─────────────────────────────────────────────────────── */}

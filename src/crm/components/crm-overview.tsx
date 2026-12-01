@@ -20,6 +20,7 @@
  */
 import { useState } from "react";
 import { useCan } from "@/hooks/use-can";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -146,18 +147,27 @@ export function CrmOverview() {
         <p className="text-sm text-muted-foreground">
           Your follow-ups, deals that need a nudge, and the pipeline at a glance.
         </p>
-        {canWrite && (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setNewTaskOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              New task
-            </Button>
-            <Button className="btn-gradient text-white shadow-sm" size="sm" onClick={() => setNewDealOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              New deal
-            </Button>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {/* Tasks has no tab of its own (owner, Dec 1, 2026): it is reached from here and from Deals. */}
+          <Button asChild variant="outline" size="sm">
+            <Link href="/crm/tasks">
+              <CheckSquare className="mr-2 h-4 w-4" />
+              Tasks
+            </Link>
+          </Button>
+          {canWrite && (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setNewTaskOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                New task
+              </Button>
+              <Button className="btn-gradient text-white shadow-sm" size="sm" onClick={() => setNewDealOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                New deal
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* ── KPI strip — action counts, not analytics ─────────────────────────── */}

@@ -16,7 +16,7 @@
 import Link from "next/link";
 import { useCan } from "@/hooks/use-can";
 import { usePathname } from "next/navigation";
-import { Activity, BarChart3, BriefcaseBusiness, Building2, CheckSquare, FileText, Handshake, Home, Inbox, Package, Users } from "lucide-react";
+import { Activity, BarChart3, BriefcaseBusiness, Building2, FileText, Handshake, Home, Inbox, Package, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CrmNotificationBell } from "@/crm/components/crm-notification-bell";
 
@@ -30,7 +30,7 @@ const TABS = [
   { href: "/crm/contacts", label: "Contacts", icon: Users },
   // Staff-only (canViewCrmInbox) — hidden for MEMBER; the API is the real gate.
   { href: "/crm/inbox", label: "Inbox", icon: Inbox, staffOnly: true },
-  { href: "/crm/tasks", label: "Tasks", icon: CheckSquare },
+  // Tasks has no tab (owner, Dec 1, 2026): a Tasks button on Home and on Deals leads there.
   // Admins only (crm.reports.view, Nov 12, 2026); the API is the real gate.
   { href: "/crm/reports", label: "Reports", icon: BarChart3, reportsOnly: true },
   { href: "/crm/activity", label: "Activity", icon: Activity },
