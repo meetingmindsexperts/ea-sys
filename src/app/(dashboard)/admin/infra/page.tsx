@@ -230,6 +230,11 @@ function StatusNote({ status, error, unconfiguredHint }: { status: string; error
   return null;
 }
 
+/** One of the two cards stacked beside Uploads storage: half the row, tighter padding than a full card. */
+const HALF_CARD = "lg:flex-1 lg:min-h-0 lg:gap-3 lg:py-4";
+/** Its body: whatever does not fit scrolls inside the half. */
+const HALF_CARD_BODY = "lg:flex-1 lg:min-h-0 lg:overflow-y-auto";
+
 export default function InfraPage() {
   const isAdmin = useCan("org.settings") === "allowed";
 
@@ -893,9 +898,12 @@ export default function InfraPage() {
           </div>
           )}
 
-          {/* Uploads beside the emails that did not go, above Deploys (owner, Dec 1, 2026; until then
-              the email failures sat beside the error log at the foot of the page). Uploads is the
-              operator's card: without it the email card takes the whole row, never half of one. */}
+          {/* Uploads storage on the left; Email failures over Deploys on the right, each half the
+              Uploads card's height (owner, Dec 1, 2026). The right column takes its height from the
+              row, never the other way: its two cards are laid over it, and each list scrolls inside
+              its own half. A floor keeps the halves usable when Uploads is only a line or two. Below
+              the wide breakpoint all three stack at their own height. Uploads and Deploys are the
+              operator's: without them Email failures is one full-width card. */}
           <div className={isOperator ? "grid gap-4 lg:grid-cols-2" : undefined}>
           {isOperator && (
           <>
@@ -917,15 +925,17 @@ export default function InfraPage() {
           </>
           )}
 
+          <div className={isOperator ? "relative lg:min-h-[20rem]" : undefined}>
+          <div className={isOperator ? "flex flex-col gap-4 lg:absolute lg:inset-0" : undefined}>
           {/* Email failures */}
-          <Card id="email-failures" className="scroll-mt-4 min-w-0">
+          <Card id="email-failures" className={`scroll-mt-4 min-w-0${isOperator ? ` ${HALF_CARD}` : ""}`}>
             <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><MailWarning className="h-4 w-4 text-primary" /> Email failures <span className="text-xs font-normal text-muted-foreground">(last 7 days)</span></CardTitle></CardHeader>
-            <CardContent>
+            <CardContent className={isOperator ? HALF_CARD_BODY : undefined}>
               <StatusNote status={snap.emailFailures.status} error={snap.emailFailures.error} unconfiguredHint="No email log." />
               {snap.emailFailures.status === "ok" && (snap.emailFailures.rows.length === 0 ? (
                 <p className="text-sm text-emerald-600 flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4" /> No send failures in the last 7 days.</p>
               ) : (
-                <div className="space-y-1.5 max-h-80 overflow-y-auto">
+                <div className={isOperator ? "space-y-1.5 max-h-80 overflow-y-auto lg:max-h-none lg:overflow-visible" : "space-y-1.5 max-h-80 overflow-y-auto"}>
                   {snap.emailFailures.rows.map((e, i) => (
                     <div key={i} className="text-sm border-b pb-1.5 last:border-0">
                       <div className="flex items-center justify-between gap-2">
@@ -940,13 +950,12 @@ export default function InfraPage() {
               ))}
             </CardContent>
           </Card>
-          </div>
 
-          {/* Deploys: full width */}
+          {/* Deploys */}
           {isOperator && (
-          <Card id="deploys" className="scroll-mt-4">
+          <Card id="deploys" className={`scroll-mt-4 min-w-0 ${HALF_CARD}`}>
             <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><Rocket className="h-4 w-4 text-primary" /> Deploys</CardTitle></CardHeader>
-            <CardContent>
+            <CardContent className={HALF_CARD_BODY}>
               <StatusNote status={snap.deploys.status} error={snap.deploys.error} unconfiguredHint="Set GITHUB_OPS_TOKEN (read-only Actions) to show GitHub deploy runs." />
               {snap.deploys.status === "ok" && (
                 <div className="space-y-1.5">
@@ -969,6 +978,9 @@ export default function InfraPage() {
             </CardContent>
           </Card>
           )}
+          </div>
+          </div>
+          </div>
 
           {/* Cron / Jobs — full width */}
           {isOperator && (
