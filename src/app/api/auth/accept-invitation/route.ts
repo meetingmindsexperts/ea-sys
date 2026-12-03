@@ -7,7 +7,7 @@ import { checkRateLimit, getClientIp, hashVerificationToken } from "@/lib/securi
 import { createNotification } from "@/lib/notifications";
 import { findUserByEmail, scopeFromRequestHost } from "@/lib/tenant/user-lookup";
 import { ORG_ADMIN_ROLES } from "@/lib/team-roles";
-import { claimRecordsOnProvenAddress } from "@/lib/proven-address";
+import { claimRecordsOnProvenAddress, confirmProvenAddress } from "@/lib/proven-address";
 import { markSessionsRevoked } from "@/lib/session-revocation";
 import { runWithTenant } from "@/lib/tenant-context";
 
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
     const user = await findUserByEmail(
       await scopeFromRequestHost(req, "invitation acceptance: host did not resolve to a tenant"),
       email,
-      { select: { id: true, organizationId: true, firstName: true, lastName: true, role: true } },
+      { select: { id: true, organizationId: true, firstName: true, lastName: true, role: true, emailConfirmedAt: true } },
     );
 
     if (!user) {
@@ -103,7 +103,7 @@ export async function POST(req: Request) {
     const passwordHash = await bcrypt.hash(password, 10);
 
     // Update user and delete token in a transaction
-    await db.$transaction(async (tx) => {
+    const proven = await db.$transaction(async (tx) => {
       // By id, not by email. `update({ where: { email } })` needs email to be
       // unique, and on the platform it is only unique per tenant — Prisma would
       // still compile it (its client believes the old @unique) and the DB would
@@ -113,13 +113,16 @@ export async function POST(req: Request) {
         data: {
           passwordHash,
           emailVerified: new Date(),
-          // The invitation link was sent to this address: it is proven. Any
-          // session from before this moment is revoked, so only the person
-          // who set this password holds the confirmed account.
-          emailConfirmedAt: new Date(),
+          // Any session from before this moment is revoked, so only the
+          // person who set this password holds the confirmed account.
           tokenVersion: { increment: 1 },
         },
       });
+      // The invitation link was sent to this address: it is proven. Through
+      // the one write a password reset uses, so an account someone made at
+      // /signup on this address has what they typed (details, marketing
+      // consent) wiped before it is confirmed (review of 887630ae8).
+      const proven = await confirmProvenAddress(tx, user.id, email);
 
       await tx.verificationToken.delete({
         where: {
@@ -141,6 +144,7 @@ export async function POST(req: Request) {
           changes: { email, ip: getClientIp(req) },
         },
       });
+      return proven;
     });
 
     // Sessions from before this moment end on their next request (they were
@@ -153,11 +157,11 @@ export async function POST(req: Request) {
     // was unconfirmed stayed unlinked without this) and the unlinked
     // registrations. Best-effort: a failure here must not fail the
     // acceptance, the password is already set.
-    const { registrations: linkedRegistrations, speakers: claimedSpeakers } = await claimRecordsOnProvenAddress(req, {
-      userId: user.id,
-      email,
-      door: "accept-invitation",
-    });
+    // Not for an account left unconfirmed (its address changed under the link).
+    const { registrations: linkedRegistrations, speakers: claimedSpeakers } =
+      proven.confirmed || user.emailConfirmedAt
+        ? await claimRecordsOnProvenAddress(req, { userId: user.id, email, door: "accept-invitation" })
+        : { registrations: 0, speakers: 0 };
 
     apiLogger.info({
       msg: "User accepted invitation",

@@ -15,12 +15,20 @@
  * account on THAT request instead of waiting for the clock. The older session
  * fails the version check and is signed out at once, on every door.
  *
- * In this process's memory, like the rate limiter: a restart, or a request
- * served by another container during a deploy, forgets the mark and that one
- * session falls back to the five-minute re-check. The attendee doors do not
- * depend on it: `loadRegistrantScope` and `mustConfirmEmailToReview` compare
- * the session's version with the database on every request. An author's own
- * abstracts (reached through `Speaker.userId`) do depend on it.
+ * In this process's memory, like the rate limiter, so three things can miss it:
+ *   - a restart or a deploy. Covered: a cookie last re-read before this
+ *     process started (`PROCESS_STARTED_AT`) is re-read on its next request.
+ *   - the session callback's own read failing (it keeps the cached session on
+ *     a database blip, on purpose), and
+ *   - a request served by another server that shares the database (the Vercel
+ *     copy), which never saw the mark.
+ * In the last two the older session falls back to the five-minute re-check.
+ * The doors that ask `loadRegistrantScope` or `mustConfirmEmailToReview` are
+ * safe even then: they compare the session's version with the database on
+ * every request. The doors that read by `userId` alone are not (a
+ * registration's own page, invoices, quote and barcode by id, an author's
+ * profile and abstracts, the webinar room): ROADMAP, "Password reset confirms
+ * the address: what the Dec 3 review left".
  *
  * No imports on purpose: the session callback and the account doors both load it.
  */
@@ -29,7 +37,9 @@
 export const REVOCATION_WATCH_MS = 6 * 60 * 1000;
 
 type Store = Map<string, number>;
-const holder = globalThis as { __eaSysRevokedSessions?: Store };
+const holder = globalThis as { __eaSysRevokedSessions?: Store; __eaSysProcessStartedAt?: number };
+/** When this process first loaded the module: marks set before then were another process's. */
+export const PROCESS_STARTED_AT: number = (holder.__eaSysProcessStartedAt ??= Date.now());
 // On globalThis so every bundle in the process shares one map.
 const revoked: Store = (holder.__eaSysRevokedSessions ??= new Map());
 

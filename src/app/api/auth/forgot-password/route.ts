@@ -253,6 +253,11 @@ export async function POST(req: Request) {
           entityType: "USER",
           entityId: user.id,
           templateSlug: "password-reset",
+          // The body IS the credential: whoever reads the link sets this
+          // account's password. A stored body is shown to everyone who may
+          // read the organisation's email log, so this one is never stored
+          // (review of 887630ae8). The log row itself is kept.
+          storeBody: false,
         },
       });
 

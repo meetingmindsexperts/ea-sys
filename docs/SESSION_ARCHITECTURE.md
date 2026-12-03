@@ -362,8 +362,13 @@ minutes beside that. Those two doors call `markSessionsRevoked(userId)`
 ([session-revocation.ts](../src/lib/session-revocation.ts)): a small in-process
 list the JWT callback consults, so that one account is re-read on its next
 request, whatever its role. It costs nothing for everyone else and lasts six
-minutes. A restart forgets it; the attendee doors compare versions themselves
-(`loadRegistrantScope`) and do not depend on it.
+minutes. A restart or a deploy forgets it, so a cookie last re-read before the
+process started is re-read on its next request too. What can still miss it: the
+callback's own read failing, and a request served by another server on the same
+database (the Vercel copy). The doors that ask `loadRegistrantScope` or
+`mustConfirmEmailToReview` compare versions themselves and are safe even then;
+the doors that read by `userId` alone fall back to the five-minute re-check
+(ROADMAP, "Password reset confirms the address: what the Dec 3 review left").
 
 ## 7b. Counting the compensations
 

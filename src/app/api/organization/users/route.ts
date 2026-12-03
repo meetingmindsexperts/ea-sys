@@ -554,6 +554,10 @@ async function sendInvitation(
       entityType: "USER",
       templateSlug: "user-invitation",
       triggeredByUserId: inviter.id,
+      // The body carries the link that sets this account's password, and a
+      // stored body is shown to everyone who may read the organisation's
+      // email log: never stored (review of 887630ae8). The row is kept.
+      storeBody: false,
     },
   });
 

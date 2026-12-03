@@ -47,9 +47,10 @@ export function becomesSubmitterToAuthor(role: string | null | undefined): boole
  * Whether this account must still confirm its address before it may review.
  * `sessionTokenVersion` is the caller's session counter when there is a session:
  * accepting an invitation or resetting a password confirms the address and bumps
- * the counter together, and the session it revoked lives up to five more minutes,
- * which may be whoever made the account on someone else's address (the same rule
- * as loadRegistrantScope in registrant-access.ts).
+ * the counter together, and the session it revoked may be whoever made the account
+ * on someone else's address. That session is signed out on its next request
+ * (session-revocation.ts); this comparison is the check that holds when that mark
+ * is missed, as loadRegistrantScope's is in registrant-access.ts.
  */
 export function mustConfirmEmailToReview(
   user: { role?: string | null; emailConfirmedAt?: Date | null; tokenVersion?: number | null } | null | undefined,

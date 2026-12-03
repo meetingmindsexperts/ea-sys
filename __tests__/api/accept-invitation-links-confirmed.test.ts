@@ -8,7 +8,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { mockDb, mockFindUser, mockLink, mockLinkSpeakers, mockResolveOrg, mockLane, mockLogger, tx } = vi.hoisted(() => {
-  const tx = { user: { update: vi.fn() }, verificationToken: { delete: vi.fn() }, auditLog: { create: vi.fn() } };
+  const tx = {
+    user: { update: vi.fn(), updateMany: vi.fn() },
+    accountProfile: { updateMany: vi.fn() },
+    verificationToken: { delete: vi.fn() },
+    auditLog: { create: vi.fn() },
+  };
   return {
     tx,
     mockDb: {
@@ -52,14 +57,21 @@ beforeEach(() => {
   mockResolveOrg.mockResolvedValue("org1");
   mockLink.mockResolvedValue(2);
   mockLinkSpeakers.mockResolvedValue(1);
+  tx.user.updateMany.mockResolvedValue({ count: 1 });
+  tx.accountProfile.updateMany.mockResolvedValue({ count: 0 });
 });
 
 describe("accept-invitation claims what was made on the proven address", () => {
   it("claims the unlinked speaker records and registrations, in the host's lane, after the account is confirmed", async () => {
     expect((await post()).status).toBe(200);
-    expect(tx.user.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "u1" }, data: expect.objectContaining({ emailConfirmedAt: expect.any(Date) }) }),
-    );
+    // Through the one write a password reset uses (proven-address.ts): an
+    // unconfirmed sign-up's typed details are wiped first, then a guarded confirm.
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: { id: "u1", emailConfirmedAt: null, email: { equals: "anna@example.com", mode: "insensitive" } },
+      data: { emailConfirmedAt: expect.any(Date) },
+    });
+    expect(tx.accountProfile.updateMany.mock.invocationCallOrder[0]).toBeLessThan(tx.user.updateMany.mock.invocationCallOrder[0]);
+    expect(Object.keys(tx.user.update.mock.calls[0][0].data).sort()).toEqual(["emailVerified", "passwordHash", "tokenVersion"]);
     expect(mockLinkSpeakers).toHaveBeenCalledWith(proven, "org1");
     // Both name the host's organisation on top of the lane (two tenants can hold one address).
     expect(mockLink).toHaveBeenCalledWith(proven, "org1");
@@ -71,6 +83,23 @@ describe("accept-invitation claims what was made on the proven address", () => {
     expect(mockLogger.info).toHaveBeenCalledWith(
       expect.objectContaining({ msg: "User accepted invitation", linkedRegistrations: 2, claimedSpeakers: 1 }),
     );
+  });
+
+  it("an account confirmed earlier still has its records claimed; one left unconfirmed has none", async () => {
+    // Confirmed before the invitation: the guarded write changes nothing, the claim still runs.
+    tx.user.updateMany.mockResolvedValue({ count: 0 });
+    mockFindUser.mockResolvedValue({ id: "u1", organizationId: null, firstName: "Anna", lastName: "A", role: "REVIEWER", emailConfirmedAt: new Date() });
+    expect((await post()).status).toBe(200);
+    expect(mockLinkSpeakers).toHaveBeenCalledTimes(1);
+    // Never confirmed and the write matched nothing (its address changed under the link).
+    vi.clearAllMocks();
+    mockDb.verificationToken.findFirst.mockResolvedValue({ expires: new Date(Date.now() + 60_000) });
+    tx.user.updateMany.mockResolvedValue({ count: 0 });
+    tx.accountProfile.updateMany.mockResolvedValue({ count: 0 });
+    mockFindUser.mockResolvedValue({ id: "u1", organizationId: null, firstName: "Anna", lastName: "A", role: "REVIEWER", emailConfirmedAt: null });
+    expect((await post()).status).toBe(200);
+    expect(mockLink).not.toHaveBeenCalled();
+    expect(mockLinkSpeakers).not.toHaveBeenCalled();
   });
 
   it("a linking failure is logged and does not fail the acceptance", async () => {

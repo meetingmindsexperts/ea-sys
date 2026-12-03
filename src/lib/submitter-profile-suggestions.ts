@@ -76,6 +76,10 @@ export async function suggestSpeakerDetails(args: {
   if (!isProfileIncomplete(args.current, args.rules)) return {};
   try {
     const scope = await loadRegistrantScope(args.userId, { sessionTokenVersion: args.sessionTokenVersion });
+    // No account, or a session a reset or invitation revoked: nothing. The
+    // loader below reads rows linked by userId for a null scope, and a reset
+    // links the person's earlier records (review of 887630ae8).
+    if (!scope) return {};
     const sources = await loadOwnDetailSources({ userId: args.userId, scope, exceptEventId: args.eventId });
     return pickSuggestions(args.current, sources);
   } catch (err) {

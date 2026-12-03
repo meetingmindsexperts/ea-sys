@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LAST_SEEN_STAMP_INTERVAL_MS } from "@/lib/active-users";
-import { REVOCATION_WATCH_MS, markSessionsRevoked, sessionsJustRevoked } from "@/lib/session-revocation";
+import { PROCESS_STARTED_AT, REVOCATION_WATCH_MS, markSessionsRevoked, sessionsJustRevoked } from "@/lib/session-revocation";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
@@ -42,6 +42,27 @@ describe("who sets it and who asks", () => {
     const auth = read("src/lib/auth.ts");
     expect(auth).toContain("const justRevoked = !!token.id && sessionsJustRevoked(token.id as string);");
     expect(auth).toContain("if (token.id && (isStaff || dueForPeriodicCheck || justRevoked)) {");
+  });
+
+  // A restart or a deploy forgets every mark. A cookie last re-read before
+  // this process started is therefore due on its next request.
+  it("a cookie last re-read by an earlier process is re-read at once", () => {
+    expect(PROCESS_STARTED_AT).toBeLessThanOrEqual(Date.now());
+    expect(read("src/lib/auth.ts")).toContain(
+      "const dueForPeriodicCheck = Date.now() - lastChecked > ROLE_CHECK_INTERVAL || lastChecked < PROCESS_STARTED_AT;",
+    );
+  });
+
+  // An email whose body is the credential must never be stored: a stored body
+  // is shown to everyone who may read the organisation's email log, and the
+  // link in it sets the account's password (review of 887630ae8).
+  it.each([
+    ["src/app/api/auth/forgot-password/route.ts", 'templateSlug: "password-reset"'],
+    ["src/app/api/organization/users/route.ts", 'templateSlug: "user-invitation"'],
+  ])("%s does not store the email that carries a set-password link", (file, slug) => {
+    const src = read(file);
+    const context = src.slice(src.indexOf(slug), src.indexOf("}", src.indexOf(slug)));
+    expect(context).toContain("storeBody: false");
   });
 
   // The two doors that set a password from a link sent to the address. Each

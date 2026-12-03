@@ -14,7 +14,7 @@ import {
 } from "@/lib/login-throttle";
 import { touchLastSeen, LAST_SEEN_STAMP_INTERVAL_MS } from "@/lib/active-users";
 import { decideSessionValidity } from "@/lib/session-validity";
-import { sessionsJustRevoked } from "@/lib/session-revocation";
+import { PROCESS_STARTED_AT, sessionsJustRevoked } from "@/lib/session-revocation";
 import { findUserByEmail, scopeFromRequestHost } from "@/lib/tenant/user-lookup";
 import { isTeamRole } from "@/lib/team-roles";
 import { signInNeedsConfirmation } from "@/lib/account-signup";
@@ -408,7 +408,12 @@ export const {
       // Lightweight query: selects only `role` by primary key.
       const ROLE_CHECK_INTERVAL = LAST_SEEN_STAMP_INTERVAL_MS; // 5 minutes
       const lastChecked = (token.roleCheckedAt as number) || 0;
-      const dueForPeriodicCheck = Date.now() - lastChecked > ROLE_CHECK_INTERVAL;
+      // A cookie last re-read BEFORE this process started was re-read by
+      // another one (the server before a restart or a deploy), which may have
+      // held a revocation mark this process never saw (session-revocation.ts).
+      // Such a cookie is due at once. The steady state is unchanged: after its
+      // five minutes it was due anyway.
+      const dueForPeriodicCheck = Date.now() - lastChecked > ROLE_CHECK_INTERVAL || lastChecked < PROCESS_STARTED_AT;
 
       // Internal staff are re-validated on EVERY request so that deactivating
       // someone takes effect immediately rather than within 5 minutes (Aug 11,

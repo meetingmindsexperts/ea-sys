@@ -90,3 +90,14 @@ describe("suggestSpeakerDetails", () => {
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ msg: "submitter-profile:suggestions-failed", userId: "u1", eventId: "ev1" }));
   });
 });
+
+// Review of 887630ae8. A session a reset or invitation revoked gets no scope,
+// and the loader would read rows linked by userId for it: the reset links the
+// person's earlier records, so that session must be offered nothing.
+describe("a revoked session", () => {
+  it("is offered nothing, and the sources are never read", async () => {
+    loadRegistrantScope.mockResolvedValue(null);
+    expect(await suggestSpeakerDetails(args)).toEqual({});
+    expect(loadOwnDetailSources).not.toHaveBeenCalled();
+  });
+});
