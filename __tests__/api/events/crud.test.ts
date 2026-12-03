@@ -868,7 +868,7 @@ describe("PUT /api/events/[eventId] — shiftSchedule (postponement)", () => {
         shiftSchedule: true,
         settings: {
           abstractDeadline: "2026-10-01T19:59:00.000Z", // echoed: same as stored
-          sessionProposalDeadline: "2026-12-01T19:59:00.000Z", // new: organiser set it
+          sessionProposalDeadline: "2099-12-01T19:59:00.000Z", // new: organiser set it (far ahead: a past deadline is refused)
         },
       }),
       makeParams("evt-1"),
