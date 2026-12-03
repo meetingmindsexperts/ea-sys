@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Sidebar: Activity and Infra / Ops come right after Logs (December 3, 2026)
+
+Owner: "move activity and infra/ops items in sidebar to swap places ID Lookup and backups". For the super admin the order from Logs is now Logs, Activity, Infra / Ops, Help Queries, Agent Messages, ID Lookup, Docs, Backups. Only the order changed: every item keeps its link, icon and who may see it, and an admin's sidebar (Activity, then Infra / Ops) reads as before. The recorded sidebar snapshot changed in 40 lines, all the super admin's, with the same items in each.
+
 ### Admin, Infra: a card for password resets and sign-ups (December 3, 2026)
 
 Owner, of the counts the log summary gained that day: "where do I see these counts in the platform?", then "might as well add the card". They were in the routine's answers and nowhere on a page.

@@ -110,22 +110,27 @@ export const navigation: NavItem[] = [
   { name: "AI Agent",  href: "/agent",     icon: Bot, areas: ["org"], keys: ["agent.use"] },
   { name: "Settings",  href: "/settings",  icon: Settings, areas: ["org"] },
   { name: "Logs",      href: "/logs",      icon: ScrollText, areas: ["operator"] },
-  // Sits under Logs because that is where the need arises: log lines name
-  // rows by id, so the operator reading them is the one who needs an id
-  // resolved. It reads across every tenant, hence superAdminOnly like Logs.
-  { name: "ID Lookup", href: "/admin/lookup", icon: ScanSearch, areas: ["operator"] },
-  // The DR bucket holds every uploaded file, private documents included:
-  // superAdminOnly, and the API re-checks the platform-operator boundary.
-  { name: "Backups", href: "/admin/backups", icon: DatabaseBackup, areas: ["operator"] },
-  { name: "Help Queries", href: "/admin/help-queries", icon: MessageCircleQuestion, areas: ["operator"] },
-  // The Event Agent's stored conversations (message, reply, each tool's
-  // input): attendee data, so operator-only like Help Queries.
-  { name: "Agent Messages", href: "/admin/agent-messages", icon: MessagesSquare, areas: ["operator"] },
+  // Activity and Infra / Ops sit right under Logs, and ID Lookup and Backups
+  // take their old places further down (owner, Dec 3, 2026: the two an admin
+  // opens every day come first).
   // adminOnly, NOT superAdminOnly: the /activity page itself has always allowed
   // ADMIN, so a SUPER_ADMIN-only link left org admins reaching it by URL alone.
   // It also now hosts the Sign-in Activity tab, whose own gate
   // (canViewLoginActivity) is exactly ADMIN + SUPER_ADMIN.
   { name: "Activity",  href: "/activity",  icon: Activity, areas: ["org"], keys: ["activity.org.read"] },
+  // Infra / Ops stays adminOnly: a tenant ADMIN reaching it now gets a SERVICE
+  // HEALTH view of their own queues, failed emails and live events. Every host,
+  // AWS, DR, deploy and alarm panel is operator-only and is not even fetched
+  // for a tenant, so their page view raises no CloudWatch or SES calls.
+  { name: "Infra / Ops", href: "/admin/infra", icon: Cpu, areas: ["org"], keys: ["org.settings"] },
+  { name: "Help Queries", href: "/admin/help-queries", icon: MessageCircleQuestion, areas: ["operator"] },
+  // The Event Agent's stored conversations (message, reply, each tool's
+  // input): attendee data, so operator-only like Help Queries.
+  { name: "Agent Messages", href: "/admin/agent-messages", icon: MessagesSquare, areas: ["operator"] },
+  // Log lines name rows by id, so the operator reading them is the one who
+  // needs an id resolved. It reads across every tenant, hence superAdminOnly
+  // like Logs.
+  { name: "ID Lookup", href: "/admin/lookup", icon: ScanSearch, areas: ["operator"] },
   // The user guide (public/user-guide.html) is reached through the help chat,
   // which answers from it; its sidebar link was removed on Sep 14 2026 at the
   // owner's request. `external` stays on the nav item type for the next
@@ -137,11 +142,9 @@ export const navigation: NavItem[] = [
   // it "contains no secrets", which held while every ADMIN was an MMG employee
   // and stops holding the moment ADMIN can mean a customer.
   { name: "Docs",      href: "/admin/docs", icon: FileCode2, areas: ["operator"] },
-  // Infra / Ops stays adminOnly: a tenant ADMIN reaching it now gets a SERVICE
-  // HEALTH view of their own queues, failed emails and live events. Every host,
-  // AWS, DR, deploy and alarm panel is operator-only and is not even fetched
-  // for a tenant, so their page view raises no CloudWatch or SES calls.
-  { name: "Infra / Ops", href: "/admin/infra", icon: Cpu, areas: ["org"], keys: ["org.settings"] },
+  // The DR bucket holds every uploaded file, private documents included:
+  // superAdminOnly, and the API re-checks the platform-operator boundary.
+  { name: "Backups", href: "/admin/backups", icon: DatabaseBackup, areas: ["operator"] },
 ];
 
 // Event nav split into sections for visual grouping
