@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Log summary for the operator: counts of password resets and account sign-ups (December 3, 2026)
+
+Owner, of the production log watch: "keep an eye on upcoming password resets and account sign ups", then "build it" for the counts. The stored log holds warnings and errors only, so the watch saw a reset that went wrong and never one that worked: people asking for a reset and nobody completing one (the email not arriving, a dead link) was invisible.
+
+`get_system_log_summary` takes `accounts: true` and then adds one block of numbers for the same window: resets asked for, resets completed and how many of those confirmed the address, accounts made at /signup, addresses confirmed, accounts created; and asked for against completed over the seven days to the window's end. They are counts from the database (`AuditLog`'s two reset actions, `AccountProfile.signedUpAt`, `User.emailConfirmedAt` and `createdAt`), read by `src/lib/agent/operator-account-activity.ts`. Numbers only: no name, address or id, the tool's own rule. Off by default, so an existing caller's answer is unchanged.
+
+The read is on the privileged lane (`dbOperator`), a new entry in `OPERATOR_LANE_ALLOWLIST`: a reset's audit row carries the person's organisation, and most who reset belong to none, so no organisation's lane can read those rows. The file checks `canActAsPlatformOperator` itself before it reads and answers null to anyone else. The tool changed, so the package version is 0.4.72: a connected assistant sees the new input after it reconnects (the cloud routine connects afresh on every run).
+
+Checked against the local copy of production: the eight counts run on Postgres, and an admin gets null.
+
 ### Settings: the lists every event starts from move to Form fields (December 3, 2026)
 
 Owner: "move fields from general to form fields". The second step of reorganising the organisation's Settings. General now holds the organisation's own details only. "New event defaults" (the registration types a new event starts with) and "Session roles" moved to the Form fields tab, under Fields, Role and Specialty. Who may edit them is unchanged (`org.settings`); organisers still read them. The tab is shown to someone holding either `formFields.manage` or `org.settings`, each card keeping its own rule, so nobody who could edit these two lists lost them. A Member, who has no Form fields tab, no longer sees their read-only copy.

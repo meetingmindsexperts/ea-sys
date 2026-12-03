@@ -101,6 +101,9 @@ PLATFORM_SURFACES=(
   "src/app/api/organization/route.ts"
   "src/app/api/organization/branding/route.ts"
   "src/app/api/events/route.ts"
+  # Counts of password resets and account sign-ups for the whole deployment,
+  # read on the privileged lane for the operator's log summary (Dec 3, 2026).
+  "src/lib/agent/operator-account-activity.ts"
 )
 
 for f in "${PLATFORM_SURFACES[@]}"; do

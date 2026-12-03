@@ -13,10 +13,13 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { mockDb, logger } = vi.hoisted(() => ({
+const { mockDb, logger, readAccountActivity } = vi.hoisted(() => ({
   mockDb: { systemLog: { findMany: vi.fn(), groupBy: vi.fn() } },
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  readAccountActivity: vi.fn(),
 }));
+// Its own file and its own tests (operator-account-activity.test.ts): here only whether the tool asks it.
+vi.mock("@/lib/agent/operator-account-activity", () => ({ readAccountActivity }));
 vi.mock("@/lib/db", () => ({ db: mockDb, dbOperator: {}, tenantTransaction: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ apiLogger: logger, authLogger: logger, dbLogger: logger, eventLogger: logger }));
 
@@ -215,6 +218,28 @@ describe("what a call reads and answers", () => {
       expect.objectContaining({ msg: "mcp:system-log-summary", credentialId: "oauth:u1:client1", hours: 12, filtered: true }),
     );
     expect(JSON.stringify(logger.info.mock.calls)).not.toContain("person-field");
+  });
+
+  it("counts password resets and sign-ups only when asked, for the same window, and says so in its log line", async () => {
+    const counts = { note: "n", window: { resetsRequested: 2 }, last7Days: { resetsRequested: 5, resetsCompleted: 4 } };
+    readAccountActivity.mockResolvedValue(counts);
+    expect(JSON.parse((await call()).content[0].text) as LogSummary).not.toHaveProperty("accounts");
+    expect(readAccountActivity).not.toHaveBeenCalled();
+
+    const summary = JSON.parse((await call({ hours: 5, accounts: true })).content[0].text) as LogSummary;
+    expect(summary.accounts).toEqual(counts);
+    const [caller, window] = readAccountActivity.mock.calls[0] as [typeof OPERATOR, { windowStart: Date; windowEnd: Date }];
+    expect(caller).toMatchObject({ role: "SUPER_ADMIN", fromApiKey: false, organizationId: "org-1" });
+    expect(window.windowStart.toISOString()).toBe(summary.windowStart);
+    expect(window.windowEnd.toISOString()).toBe(summary.windowEnd);
+    expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ msg: "mcp:system-log-summary", accounts: true }));
+  });
+
+  it("a refusal by the counts' own wall leaves the summary without them, never an error", async () => {
+    readAccountActivity.mockResolvedValue(null);
+    const result = await call({ accounts: true });
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.content[0].text) as LogSummary).not.toHaveProperty("accounts");
   });
 
   it("a database failure is an error result and a log line, never a throw and never the cause in the answer", async () => {

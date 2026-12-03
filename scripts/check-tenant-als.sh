@@ -522,6 +522,12 @@ OPERATOR_LANE_ALLOWLIST=(
   # organisation is a read of Event, which a tenant lane cannot give for every
   # tenant at once (review of 9c0a24c5).
   "src/app/api/organizations/route.ts"       # operator-global tenant list with counts
+  # The operator's log summary, asked for counts of password resets and account
+  # sign-ups (Dec 3, 2026). A reset's AuditLog row carries the person's
+  # organisation, and most who reset belong to none: no lane can read those rows.
+  # Numbers only, and only for the platform operator signed in as a person (the
+  # file checks canActAsPlatformOperator itself before it reads).
+  "src/lib/agent/operator-account-activity.ts" # operator-global counts of resets and sign-ups
 )
 
 # Strip // line comments and /* */ blocks so prose / commented-out code isn't
