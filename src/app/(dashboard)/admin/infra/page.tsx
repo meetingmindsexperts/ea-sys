@@ -47,7 +47,7 @@ interface Snapshot {
   metrics: { status: string; error?: string; instanceId: string | null; values: { label: string; value: number | null; unit: string }[] };
   jobs: { status: string; error?: string; workerLastSeen: string | null; rows: { job: string; cadence: string; lastStatus: string | null; lastRunAt: string | null; lastDurationMs: number | null; lastError: string | null; ok24h: number; failed24h: number }[] };
   recentErrors: { status: string; error?: string; rows: { level: string; module: string; message: string; at: string }[] };
-  accounts: { status: string; error?: string; info: null | { window: { resetsRequested: number; resetsCompleted: number; resetsThatConfirmedTheAddress: number; accountSignUps: number; addressesConfirmed: number; accountsCreated: number }; last7Days: { resetsRequested: number; resetsCompleted: number } } };
+  accounts?: { status: string; error?: string; info: null | { window: { resetsRequested: number; resetsCompleted: number; resetsThatConfirmedTheAddress: number; accountSignUps: number; addressesConfirmed: number; accountsCreated: number }; last7Days: { resetsRequested: number; resetsCompleted: number } } };
   agent: { status: string; error?: string; info: null | { runs24h: number; failed24h: number; turnLimit24h: number; stuck24h: number; toolCalls24h: number; writes24h: number; refusals24h: number; approvalsRequested24h: number; approvalsRun24h: number; toolErrors24h: number; people24h: number; tokens24h: number; runs7d: number } };
   emailFailures: { status: string; error?: string; rows: { to: string; subject: string; error: string | null; templateSlug: string | null; at: string }[] };
 }
@@ -812,8 +812,10 @@ export default function InfraPage() {
           <Card id="accounts" className="flex-1 scroll-mt-4">
             <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" /> Password resets &amp; sign-ups (24h)</CardTitle></CardHeader>
             <CardContent>
-              <StatusNote status={snap.accounts.status} error={snap.accounts.error} unconfiguredHint="No counts." />
-              {snap.accounts.status === "ok" && snap.accounts.info && (
+              {/* `?.`: a snapshot from a server one version back (a rollback while this page is
+                  open) has no such section, and the page must not fall over on the next refresh. */}
+              <StatusNote status={snap.accounts?.status ?? "unconfigured"} error={snap.accounts?.error} unconfiguredHint="No counts from this server yet." />
+              {snap.accounts?.status === "ok" && snap.accounts.info && (
                 <div className="space-y-1.5">
                   {(
                     [

@@ -279,7 +279,7 @@ test("a tenant admin cannot reach our repository or our infrastructure", async (
   expect(infra.status()).toBe(200);
   const snap = await infra.json();
   expect(snap.scope, "a tenant admin must get the org-scoped snapshot").toBe("org");
-  for (const section of ["metrics", "deploys", "ses", "alarms", "dr", "backup", "worker", "jobs"]) {
+  for (const section of ["metrics", "deploys", "ses", "alarms", "dr", "backup", "worker", "jobs", "accounts"]) {
     expect(snap[section]?.status, `infra.${section} is our infrastructure, not the tenant's`).toBe(
       "operator-only",
     );

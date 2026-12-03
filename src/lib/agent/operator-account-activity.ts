@@ -104,12 +104,13 @@ export async function readAccountActivity(
 }
 
 /**
- * The same counts for a caller that has ALREADY passed the operator wall and
- * holds no role to show: the Admin, Infra page's snapshot, which is built for
- * the platform scope only after its route asked `canActAsPlatformOperator`
- * (src/app/api/admin/infra/route.ts, and `isOperator` in aws-ops.ts). Never
- * call it from anywhere that has not: this half has one wall, the lane.
- * Never throws.
+ * The same counts for a caller that holds no role to show: the infra snapshot
+ * built for the PLATFORM scope (`isOperator` in aws-ops.ts). That scope has two
+ * makers, and only two: the Admin, Infra route, which sets it only after
+ * `canActAsPlatformOperator` (src/app/api/admin/infra/route.ts), and the
+ * worker's daily digest, a system caller that reads other sections of the
+ * snapshot and never this one. This half has ONE wall, the lane: never call it
+ * from anywhere that serves a tenant. Never throws.
  */
 export async function readAccountActivityAsOperator(window: {
   windowStart: Date;
@@ -117,12 +118,13 @@ export async function readAccountActivityAsOperator(window: {
 }): Promise<AccountActivity | AccountActivityUnavailable> {
   try {
     if (!(await operatorSeesEveryTenant("AuditLog"))) {
-      apiLogger.error({ msg: "mcp:system-log-summary:accounts-lane-bound" });
+      // Named for the read, not for one of its two doors (the MCP tool and the Infra page).
+      apiLogger.error({ msg: "account-activity:lane-bound" });
       return { unavailable: true, reason: "lane-bound" };
     }
     return await countAccountActivity(window);
   } catch (err) {
-    apiLogger.error({ err, msg: "mcp:system-log-summary:accounts-failed" });
+    apiLogger.error({ err, msg: "account-activity:read-failed" });
     return { unavailable: true, reason: "read-failed" };
   }
 }

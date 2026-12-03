@@ -1901,10 +1901,12 @@ async function fetchAccountActivity(): Promise<InfraSnapshot["accounts"]> {
 
 // ── Public ─────────────────────────────────────────────────────────
 
-export async function getInfraSnapshot(
-  force = false,
-  scope: InfraScope = { kind: "platform" },
-): Promise<InfraSnapshot> {
+/**
+ * `scope` has no default (review of 15c7dacb3): a caller that left it out used
+ * to get the platform view, which now includes deployment-wide account counts.
+ * Whose numbers these are is said out loud at every call.
+ */
+export async function getInfraSnapshot(force: boolean, scope: InfraScope): Promise<InfraSnapshot> {
   const key = cacheKey(scope);
   const hit = cache.get(key);
   if (!force && hit && Date.now() - hit.at < CACHE_MS) return hit.snap;

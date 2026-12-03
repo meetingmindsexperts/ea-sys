@@ -132,7 +132,7 @@ describe("it never throws and never answers a false zero", () => {
     const answer = await readAccountActivity(OPERATOR, WINDOW);
     expect(answer).toEqual({ unavailable: true, reason: "read-failed" });
     expect(JSON.stringify(answer)).not.toContain("10.0.0.5");
-    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "mcp:system-log-summary:accounts-failed" }));
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "account-activity:read-failed" }));
   });
 
   it("where row security binds the privileged lane, it says so and counts nothing: zero resets would be a lie", async () => {
@@ -140,7 +140,7 @@ describe("it never throws and never answers a false zero", () => {
     expect(await readAccountActivity(OPERATOR, WINDOW)).toEqual({ unavailable: true, reason: "lane-bound" });
     expect(seesEveryTenant).toHaveBeenCalledWith("AuditLog");
     expect(operator.auditLog.count).not.toHaveBeenCalled();
-    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "mcp:system-log-summary:accounts-lane-bound" }));
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "account-activity:lane-bound" }));
   });
 
   it("a failure of that question itself is `unavailable` too", async () => {
@@ -162,18 +162,34 @@ describe("the entry for a caller that already passed the operator wall (the Admi
     expect(await readAccountActivityAsOperator(WINDOW)).toEqual({ unavailable: true, reason: "lane-bound" });
   });
 
-  it("is called from one file, and only for the platform view", () => {
-    const callers: string[] = [];
+  /** Every .ts / .tsx file under these folders that names `needle`. */
+  const filesNaming = (needle: string): string[] => {
+    const found: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
+        if (name === "node_modules" || name.startsWith(".")) continue;
         const path = join(dir, name);
         if (statSync(path).isDirectory()) walk(path);
-        else if (/\.tsx?$/.test(name) && readFileSync(path, "utf8").includes("readAccountActivityAsOperator")) callers.push(path);
+        else if (/\.tsx?$/.test(name) && readFileSync(path, "utf8").includes(needle)) found.push(path);
       }
     };
-    walk("src");
-    expect(callers.sort()).toEqual(["src/lib/agent/operator-account-activity.ts", "src/lib/infra/aws-ops.ts"]);
-    // A tenant's admin opens the same page: the section is skipped, never fetched and hidden.
-    expect(readFileSync("src/lib/infra/aws-ops.ts", "utf8")).toContain("isOperator ? fetchAccountActivity() : notForTenants({ info: null })");
+    for (const root of ["src", "worker", "scripts"]) walk(root);
+    return found.sort();
+  };
+
+  it("is called from one file, and there only for the platform view", () => {
+    expect(filesNaming("readAccountActivityAsOperator")).toEqual(["src/lib/agent/operator-account-activity.ts", "src/lib/infra/aws-ops.ts"]);
+    const source = readFileSync("src/lib/infra/aws-ops.ts", "utf8");
+    // Once to import it, once to call it, inside the one fetcher.
+    expect(source.match(/readAccountActivityAsOperator/g)).toHaveLength(2);
+    // That fetcher is not exported (an exported one is how fetchDr reached a second
+    // route), and it is called from exactly one place: the platform branch.
+    expect(filesNaming("fetchAccountActivity")).toEqual(["src/lib/infra/aws-ops.ts"]);
+    expect(source).toContain("\nasync function fetchAccountActivity(");
+    expect(source.match(/fetchAccountActivity\(/g)).toHaveLength(2); // its definition and its one call
+    expect(source).toContain("isOperator ? fetchAccountActivity() : notForTenants({ info: null })");
+    // What `isOperator` means, and that the scope is never taken by default.
+    expect(source).toContain('const isOperator = scope.kind === "platform";');
+    expect(source).toContain("export async function getInfraSnapshot(force: boolean, scope: InfraScope): Promise<InfraSnapshot> {");
   });
 });

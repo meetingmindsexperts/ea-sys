@@ -525,8 +525,10 @@ OPERATOR_LANE_ALLOWLIST=(
   # The operator's log summary, asked for counts of password resets and account
   # sign-ups (Dec 3, 2026). A reset's AuditLog row carries the person's
   # organisation, and most who reset belong to none: no lane can read those rows.
-  # Numbers only, and only for the platform operator signed in as a person (the
-  # file checks canActAsPlatformOperator itself before it reads).
+  # Numbers only. Two entries: the MCP tool's, which checks
+  # canActAsPlatformOperator itself before it reads, and the infra snapshot's
+  # (readAccountActivityAsOperator), which has NO check of its own and is called
+  # only for the platform scope in aws-ops.ts; a test pins its one caller.
   "src/lib/agent/operator-account-activity.ts" # operator-global counts of resets and sign-ups
 )
 
