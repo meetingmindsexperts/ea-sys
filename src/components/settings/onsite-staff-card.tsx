@@ -86,8 +86,9 @@ export const ONSITE_STAFF_QUERY_KEY = ["onsite-staff"] as const;
 
 /**
  * `onChanged`: the card sits under the Team list, which holds the same accounts
- * (an onsite account is a team account): told whenever this card creates,
- * assigns or deletes, so the list above never shows a stale row.
+ * (an onsite account is a team account): told whenever this card creates or
+ * deletes one, so the list above never shows a stale row. An event assignment
+ * changes nothing in that list, so it is not told of one.
  */
 export function OnsiteStaffCard({ onChanged }: { onChanged?: () => void } = {}) {
   const qc = useQueryClient();
@@ -98,8 +99,9 @@ export function OnsiteStaffCard({ onChanged }: { onChanged?: () => void } = {}) 
   const staff = data?.onsiteStaff ?? [];
   const events = data?.events ?? [];
   const eventName = (id: string) => events.find((e) => e.id === id)?.name ?? "Unknown event";
-  const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: ONSITE_STAFF_QUERY_KEY });
+  const invalidate = () => void qc.invalidateQueries({ queryKey: ONSITE_STAFF_QUERY_KEY });
+  const accountsChanged = () => {
+    invalidate();
     onChanged?.();
   };
 
@@ -142,7 +144,7 @@ export function OnsiteStaffCard({ onChanged }: { onChanged?: () => void } = {}) 
       return { failed };
     },
     onSuccess: ({ failed }) => {
-      invalidate();
+      accountsChanged();
       setAddOpen(false);
       if (failed.length) {
         toast.warning(`Account created, but couldn't assign: ${failed.join(", ")}. Retry from the row.`);
@@ -175,7 +177,7 @@ export function OnsiteStaffCard({ onChanged }: { onChanged?: () => void } = {}) 
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || "Failed to delete");
     },
     onSuccess: () => {
-      invalidate();
+      accountsChanged();
       setConfirmDelete(null);
       toast.success("Temp staff account deleted");
     },

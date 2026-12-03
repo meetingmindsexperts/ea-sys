@@ -89,6 +89,10 @@ export function NewEventDefaultsCard({ readOnly = false }: { readOnly?: boolean 
         {saved !== undefined && names.length === 0 && (
           <p className="text-sm text-muted-foreground">New events start with no registration types.</p>
         )}
+        {/* Beside cards an organiser may edit (Form fields, Dec 3, 2026): say why this one has no controls. */}
+        {readOnly && saved !== undefined && (
+          <p className="text-sm text-muted-foreground">An admin can change this list.</p>
+        )}
         {names.length > 0 && (
           <ol className="divide-y rounded-lg border">
             {names.map((name, i) => (

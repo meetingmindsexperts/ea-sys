@@ -68,6 +68,7 @@ From the review of c282cb96a (Onsite Staff on the Team tab, two approval columns
 3. **The user guide calls the Team tab "Users"** in about 14 places ("Settings › Users › Add User"), beside the three that now say Team.
 4. **`events.staff.assign` alone opens no page for a Base or CRM base**: the key is not in `ORG_PAGE_KEYS["/settings"]`, so a custom role holding only it is sent away from Settings; with a second Settings key the card works and the Team table above it is empty (`users.read` refused, logged on every visit).
 5. **The "assigned events" warning on a role points at the Onsite card**, which takes ONSITE accounts only: a holder on another base cannot be assigned there.
+6. **Session roles is a blank card for someone holding `org.settings` without `sessions.read`** (review of 023660e03; older than the move): the read is switched off (`use-session-roles.ts`), so there are no rows, no "Add a role" and no message, though the save would be accepted. Only a custom role on a Base or CRM base can be in that state. Fix: say that the list needs the programme read, or let `org.settings` read it.
 
 ## Select by IDs on the Speakers card: what the Dec 1 review left (recorded Dec 1, 2026): not started
 
