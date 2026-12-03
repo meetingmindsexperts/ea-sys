@@ -38,6 +38,7 @@ vi.mock("@/lib/tenant/resolver", () => ({ resolveRequestOrgId: mockResolveOrg })
 vi.mock("@/lib/tenant-lane", () => ({ runWithTenantLane: mockLane }));
 
 import { POST } from "@/app/api/auth/accept-invitation/route";
+import { sessionsJustRevoked } from "@/lib/session-revocation";
 
 const post = () =>
   POST(new Request("http://x", { method: "POST", body: JSON.stringify({ token: "tok", email: "Anna@Example.com", password: "secret1" }) }));
@@ -60,10 +61,13 @@ describe("accept-invitation claims what was made on the proven address", () => {
       expect.objectContaining({ where: { id: "u1" }, data: expect.objectContaining({ emailConfirmedAt: expect.any(Date) }) }),
     );
     expect(mockLinkSpeakers).toHaveBeenCalledWith(proven, "org1");
-    expect(mockLink).toHaveBeenCalledWith(proven);
+    // Both name the host's organisation on top of the lane (two tenants can hold one address).
+    expect(mockLink).toHaveBeenCalledWith(proven, "org1");
     expect(mockLane).toHaveBeenCalledWith("org1", { route: "auth/accept-invitation", userId: "u1" }, expect.any(Function));
     // Only once the confirmation is written.
     expect(mockDb.$transaction.mock.invocationCallOrder[0]).toBeLessThan(mockLinkSpeakers.mock.invocationCallOrder[0]);
+    // And the account's older sessions end on their next request (Dec 3, 2026).
+    expect(sessionsJustRevoked("u1")).toBe(true);
     expect(mockLogger.info).toHaveBeenCalledWith(
       expect.objectContaining({ msg: "User accepted invitation", linkedRegistrations: 2, claimedSpeakers: 1 }),
     );

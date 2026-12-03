@@ -27,9 +27,14 @@ describe("loadRegistrantScope", () => {
     expect(await loadRegistrantScope("gone", { sessionTokenVersion: 0 })).toBeNull();
   });
 
-  it("a session a reset revoked (its counter behind the database) gets the unconfirmed view", async () => {
+  // Dec 3, 2026: a reset confirms the address and attaches the person's
+  // earlier registrations, so the unconfirmed view (rows linked by userId)
+  // would show them to a session from before the reset. It gets nothing.
+  it("a session a reset revoked (its counter behind the database) gets nothing at all", async () => {
     mockDb.user.findUnique.mockResolvedValue({ email: "anna@example.com", emailConfirmedAt: new Date(), tokenVersion: 3 });
-    expect((await loadRegistrantScope("u1", { sessionTokenVersion: 2 }))?.confirmed).toBe(false);
+    expect(await loadRegistrantScope("u1", { sessionTokenVersion: 2 })).toBeNull();
+    // A cookie from before the counter existed reads as 0.
+    expect(await loadRegistrantScope("u1", { sessionTokenVersion: undefined })).toBeNull();
     // A password checked in this very request is current by definition.
     expect((await loadRegistrantScope("u1", "password-checked"))?.confirmed).toBe(true);
   });
@@ -59,6 +64,20 @@ describe("linkConfirmedRegistrations", () => {
     expect(await linkConfirmedRegistrations(confirmed)).toBe(2);
     expect(mockDb.registration.updateMany).toHaveBeenCalledWith({
       where: { userId: null, attendee: { email: { equals: "anna@example.com", mode: "insensitive" } } },
+      data: { userId: "u1" },
+    });
+  });
+  // Dec 3, 2026. On the platform one address can be two accounts in two
+  // organisations; a tenant lane is a wall only where row security is on.
+  it("named an organisation, links only that organisation's registrations, through the event", async () => {
+    mockDb.registration.updateMany.mockResolvedValue({ count: 1 });
+    await linkConfirmedRegistrations(confirmed, "org-a");
+    expect(mockDb.registration.updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: null,
+        attendee: { email: { equals: "anna@example.com", mode: "insensitive" } },
+        event: { organizationId: "org-a" },
+      },
       data: { userId: "u1" },
     });
   });

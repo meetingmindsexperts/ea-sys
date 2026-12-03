@@ -199,12 +199,14 @@ function VerifyEmailInner() {
             </button>
             <p className="border-t border-slate-100 pt-4 text-center text-sm text-slate-500">
               {/* A desk-made account has no password yet, and the real owner of an
-                  account someone else made takes it over here. */}
-              No password, or not your account?{" "}
+                  account someone else made takes it over here. A completed reset
+                  confirms the address itself (Dec 3, 2026), so this link is not
+                  needed afterwards. */}
+              Forgotten it, no password yet, or not your account?{" "}
               <Link href="/forgot-password" className="font-medium text-[#0083ad] hover:underline">
                 Reset the password
               </Link>
-              , then open this link again.
+              . That confirms your email too, so you can sign in straight after.
             </p>
           </form>
         )}

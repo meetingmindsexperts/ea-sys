@@ -14,6 +14,7 @@ import {
 } from "@/lib/login-throttle";
 import { touchLastSeen, LAST_SEEN_STAMP_INTERVAL_MS } from "@/lib/active-users";
 import { decideSessionValidity } from "@/lib/session-validity";
+import { sessionsJustRevoked } from "@/lib/session-revocation";
 import { findUserByEmail, scopeFromRequestHost } from "@/lib/tenant/user-lookup";
 import { isTeamRole } from "@/lib/team-roles";
 import { signInNeedsConfirmation } from "@/lib/account-signup";
@@ -424,8 +425,13 @@ export const {
       // lookup (the `lobby-status` 3s micro-cache pattern), NOT reverting to
       // the periodic check.
       const isStaff = isTeamRole(token.role as string | undefined);
+      // A password reset or an accepted invitation just revoked this account's
+      // sessions: re-read it now, not within five minutes. Both doors confirm
+      // the address and attach the person's earlier records, which an older
+      // session must never see (session-revocation.ts; Dec 3, 2026).
+      const justRevoked = !!token.id && sessionsJustRevoked(token.id as string);
 
-      if (token.id && (isStaff || dueForPeriodicCheck)) {
+      if (token.id && (isStaff || dueForPeriodicCheck || justRevoked)) {
         // Presence stays on the 5-minute clock even for staff: it is what
         // drives "who is online now", and one write per user per 5 min is the
         // whole reason `lastSeenAt` was cheap enough to put on the User row.

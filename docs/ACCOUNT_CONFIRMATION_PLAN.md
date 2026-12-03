@@ -86,8 +86,57 @@ for an account needs email confirmation; registering for an event does not**;
   the reset live up to five more minutes and could belong to whoever made the
   account; the new owner confirms from their own fresh session. Accepting an
   invitation confirms and revokes earlier sessions (`tokenVersion`).
+  **Reversed on Dec 3, 2026: see "A password reset confirms the address" below.**
 - The confirm page offers "Reset the password" for an account with no
   password (made at the desk) or one the person did not make.
+
+## A password reset confirms the address (Dec 3, 2026)
+
+Owner: "password reset should auto confirm email address". Measured on
+production over 30 days first: 244 confirmation emails to 217 people, 102 never
+confirmed, 54 refusals at the confirm page's password box, and 8 people who
+reset their password and were then sent a second email to confirm.
+
+- **Why it is sound.** A reset link goes only to the account's own address,
+  lasts an hour and does nothing until a new password is typed, so a mail
+  scanner opening it confirms nothing. Whoever completes it reads that mailbox:
+  the same proof an accepted invitation has given since Nov 5. Someone who
+  controls the mailbox could already reset, sign in and confirm by link; this
+  removes an email, not a barrier.
+- **The five-minute gap is closed first.** The reason the reset stopped
+  confirming was the session of whoever made the account, alive for up to five
+  minutes after the reset. Now the two doors that revoke and confirm (reset,
+  invitation) call `markSessionsRevoked` (`src/lib/session-revocation.ts`), and
+  the session callback re-reads a marked account on its next request and signs
+  the older session out, on every door. The mark is in the process's memory (a
+  restart or a deploy forgets it), so `loadRegistrantScope` also gives a session
+  whose version is behind the database's nothing at all, where it used to give
+  the unconfirmed view: the registrations attached at the reset are linked by
+  `userId`, which that view showed.
+- **Wipe, then confirm.** An unconfirmed /signup account's typed details and
+  marketing consent are wiped by the reset, by a query that matches only an
+  unconfirmed account. `confirmProvenAddress` (`src/lib/proven-address.ts`)
+  runs the wipe first and then a guarded write: only an account still
+  unconfirmed and still on the address the link was sent to.
+- **What a reset does not do.** It never sets `emailVerified` and never
+  attaches an organisation: an internal-domain address still joins the team by
+  the confirmation link only. An account made at /signup can sign in after a
+  reset, since the reset is its confirmation.
+- **Tenancy.** On the platform one address can be two accounts in two
+  organisations, and the link's own domain says which one a reset is for. The
+  confirmation is written by account id. The records attached are the host
+  organisation's: `linkConfirmedRegistrations` now takes the organisation, as
+  `linkConfirmedSpeakers` did, and names it on top of the tenant lane (through
+  the event, whose organisation is never null), since a lane is a wall only
+  where row security is switched on. The revocation mark is keyed by account
+  id. A link's token is keyed on the address alone, so one asked for on one
+  organisation's site and completed on another's confirms that other account:
+  the same mailbox proved the same address.
+- **The people who had already done it.** `scripts/confirm-proven-accounts.ts`
+  (dry run by default) confirms accounts whose latest reset or invitation
+  acceptance in the audit log was on the address they still have: 46 on
+  production on Dec 3, 24 of them with a registration their account could not
+  show. Run once after the deploy.
 
 ## Security review of dd21f2c9, fixed in the next commit
 

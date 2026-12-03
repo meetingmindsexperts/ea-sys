@@ -99,8 +99,9 @@ export function marketingConsentInForce(
  * confirmed clears what its maker typed: the profile details and any
  * marketing consent (portal review, Nov 9, 2026). Whoever signed up on this
  * address may not have been its owner; the owner, now holding the password,
- * fills in their own. signedUpAt stays, so the account still confirms first.
- * Runs inside the reset's transaction.
+ * fills in their own. Runs inside the reset's transaction, BEFORE the reset
+ * confirms the address (`confirmProvenAddress`, proven-address.ts): it matches
+ * only an unconfirmed account, so the other order would skip it.
  */
 export async function clearUnconfirmedSignupProfile(tx: Prisma.TransactionClient, userId: string): Promise<number> {
   const cleared = await tx.accountProfile.updateMany({

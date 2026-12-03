@@ -137,7 +137,7 @@ export async function POST(req: Request) {
     const proven = { userId: user.id, email, confirmed: true };
     const hostOrgId = await resolveRequestOrgId(req);
     const [linked, speakers] = await runWithTenantLane(hostOrgId, { route: "auth/verify-email", userId: user.id }, () =>
-      Promise.all([linkConfirmedRegistrations(proven), linkConfirmedSpeakers(proven, hostOrgId)]),
+      Promise.all([linkConfirmedRegistrations(proven, hostOrgId), linkConfirmedSpeakers(proven, hostOrgId)]),
     ).catch((err) => {
       apiLogger.error({ err, msg: "verify-email:link-registrations-failed", userId: user.id });
       return [0, 0];

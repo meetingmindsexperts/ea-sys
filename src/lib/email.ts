@@ -1792,8 +1792,8 @@ ${params.expiresIn ? `Note: This link will expire in ${params.expiresIn}.` : ""}
     const button = purpose === "account" ? "Confirm my account" : "Verify my email";
     const ignore = {
       account: "Didn't create an account? Ignore this email and nothing happens. An account that is never confirmed is removed after 30 days.",
-      attach: "Forgotten that password? Reset it from the sign-in page first, then open this link again. If you did not register, you can ignore this email.",
-      join: "Forgotten your password? Reset it from the sign-in page first, then open this link again. If you did not ask for this, you can ignore this email.",
+      attach: "Forgotten that password? Reset it from the sign-in page instead: a reset confirms this address too, and this link is then not needed. If you did not register, you can ignore this email.",
+      join: "Forgotten your password? Reset it from the sign-in page instead: a reset confirms this address too, and this link is then not needed. If you did not ask for this, you can ignore this email.",
       registrations: "If you didn't create this account, you can safely ignore this email.",
       speaker: "If you didn't create this account, you can safely ignore this email.",
       team: "If you didn't create this account, you can safely ignore this email.",

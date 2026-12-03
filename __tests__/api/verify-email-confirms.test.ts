@@ -89,7 +89,7 @@ describe("verify-email confirms the address", () => {
       where: { id: "u1" },
       data: { emailVerified: expect.any(Date), emailConfirmedAt: expect.any(Date) },
     });
-    expect(mockLink).toHaveBeenCalledWith({ userId: "u1", email: "anna@example.com", confirmed: true });
+    expect(mockLink).toHaveBeenCalledWith({ userId: "u1", email: "anna@example.com", confirmed: true }, null);
     // And the speaker records the organisers made on the address.
     expect(mockLinkSpeakers).toHaveBeenCalledWith({ userId: "u1", email: "anna@example.com", confirmed: true }, null);
   });

@@ -27,7 +27,8 @@ describe("the confirmation email for a registration left out of its account", ()
       expect(body).toContain("Your registration stands either way.");
       expect(body).toContain("the password of the account you already had, not one typed on the registration form");
       expect(body).toContain("which is where a webinar is watched");
-      expect(body).toContain("Reset it from the sign-in page first, then open this link again");
+      // Since Dec 3, 2026 a completed reset confirms the address itself.
+      expect(body).toContain("Reset it from the sign-in page instead: a reset confirms this address too");
       // True of the older "registrations" email (that registration IS in the
       // account); misleading here, where a webinar cannot be watched until confirmed.
       expect(body).not.toContain("works either way");

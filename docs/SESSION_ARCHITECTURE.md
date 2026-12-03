@@ -354,6 +354,17 @@ reading a run of failures needs to tell "we switched them off" apart from
 
 ---
 
+**One exception since Dec 3, 2026.** A completed password reset and an accepted
+invitation revoke the account's sessions AND confirm its address, which
+attaches the person's earlier registrations. An older session, which may be
+whoever made the account on someone else's address, must not live five more
+minutes beside that. Those two doors call `markSessionsRevoked(userId)`
+([session-revocation.ts](../src/lib/session-revocation.ts)): a small in-process
+list the JWT callback consults, so that one account is re-read on its next
+request, whatever its role. It costs nothing for everyone else and lasts six
+minutes. A restart forgets it; the attendee doors compare versions themselves
+(`loadRegistrantScope`) and do not depend on it.
+
 ## 7b. Counting the compensations
 
 Worth recording, because no single change here was wrong and the accumulation

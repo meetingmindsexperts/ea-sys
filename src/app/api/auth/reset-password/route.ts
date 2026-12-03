@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { findUserByEmail, scopeFromRequestHost } from "@/lib/tenant/user-lookup";
-import { clearUnconfirmedSignupProfile } from "@/lib/registrant-details";
+import { claimRecordsOnProvenAddress, confirmProvenAddress } from "@/lib/proven-address";
+import { markSessionsRevoked } from "@/lib/session-revocation";
 import { apiLogger } from "@/lib/logger";
 import { checkRateLimit, getClientIp, hashVerificationToken } from "@/lib/security";
 import { maskEmail } from "@/lib/mask-email";
@@ -110,31 +111,29 @@ export async function POST(req: Request) {
 
     const passwordHash = await bcrypt.hash(password, 10);
 
-    await db.$transaction(async (tx) => {
+    const proof = await db.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: user.id },
         data: {
           passwordHash,
-          // Deliberately NOT emailConfirmedAt (security re-review of
-          // 5b870d59): sessions from before the reset live up to five more
-          // minutes, and one could be whoever made this account on someone
-          // else's address. The new owner confirms from their own fresh
-          // session (My events, Send confirmation link).
           // Revoke every existing session (Aug 11, 2026). Sessions are
           // stateless JWTs, so before this a password reset stopped the holder
           // getting a NEW token while leaving the one they already had fully
           // working — the opposite of what someone resetting a password after
           // a suspected compromise expects. Bumping the counter kills every
-          // token minted before this moment, at the next re-validation.
+          // token minted before this moment, at its next re-validation, which
+          // `markSessionsRevoked` below makes its next request.
           tokenVersion: { increment: 1 },
         },
       });
       // And every claude.ai connection, which never reads tokenVersion (G6).
       await revokeUserOAuthTokens(user.id, tx);
-      // An unconfirmed /signup account's details and consent were typed by
-      // whoever signed up; the owner taking it over starts clean.
-      const cleared = await clearUnconfirmedSignupProfile(tx, user.id);
-      if (cleared > 0) apiLogger.info({ msg: "auth/reset-password:signup-profile-cleared", userId: user.id });
+      // The link went to this address and a password was typed: the address
+      // is proven, as it is when an invitation is accepted (owner, Dec 3,
+      // 2026). An unconfirmed /signup account's details and consent, typed by
+      // whoever signed up, are wiped first; the order is inside the helper.
+      const proven = await confirmProvenAddress(tx, user.id, email);
+      if (proven.profileCleared) apiLogger.info({ msg: "auth/reset-password:signup-profile-cleared", userId: user.id });
 
       await tx.verificationToken.delete({
         where: {
@@ -153,12 +152,31 @@ export async function POST(req: Request) {
           action: "PASSWORD_RESET",
           entityType: "User",
           entityId: user.id,
-          changes: { email, ip: getClientIp(req) },
+          changes: { email, ip: getClientIp(req), addressConfirmed: proven.confirmed },
         },
       });
+      return proven;
     });
 
-    apiLogger.info({ msg: "auth/reset-password:done", userId: user.id, ip: getClientIp(req) });
+    // Sessions from before this moment end on their next request, on every
+    // door: one of them may be whoever made this account on someone else's
+    // address, and what is attached below is not theirs to see.
+    markSessionsRevoked(user.id);
+
+    // Newly confirmed: attach what was made on the address earlier. An
+    // account confirmed before this reset attached its records then.
+    const claimed = proof.confirmed
+      ? await claimRecordsOnProvenAddress(req, { userId: user.id, email, door: "reset-password" })
+      : { registrations: 0, speakers: 0 };
+
+    apiLogger.info({
+      msg: "auth/reset-password:done",
+      userId: user.id,
+      ip: getClientIp(req),
+      addressConfirmed: proof.confirmed,
+      linkedRegistrations: claimed.registrations,
+      claimedSpeakers: claimed.speakers,
+    });
     return NextResponse.json({
       success: true,
       message: "Password reset successful. You can now sign in.",
