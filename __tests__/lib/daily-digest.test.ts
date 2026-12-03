@@ -172,6 +172,14 @@ function healthySnapshot(): InfraSnapshot {
     recentErrors: { status: "ok", rows: [] },
     emailFailures: { status: "ok", rows: [] },
     agent: { status: "ok", info: healthyAgent() },
+    accounts: {
+      status: "ok",
+      info: {
+        note: "n",
+        window: { resetsRequested: 1, resetsCompleted: 1, resetsThatConfirmedTheAddress: 0, accountSignUps: 0, addressesConfirmed: 2, accountsCreated: 3 },
+        last7Days: { resetsRequested: 8, resetsCompleted: 7 },
+      },
+    },
   } as InfraSnapshot;
 }
 

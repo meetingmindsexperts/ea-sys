@@ -13,6 +13,8 @@
  *    log summary beside it still stands (review of 99f05b898).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { readFileSync, readdirSync, statSync } from "fs";
+import { join } from "path";
 
 const { operator, seesEveryTenant, logger } = vi.hoisted(() => ({
   operator: {
@@ -26,7 +28,7 @@ const { operator, seesEveryTenant, logger } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ db: {}, dbOperator: operator, operatorSeesEveryTenant: seesEveryTenant, tenantTransaction: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ apiLogger: logger, authLogger: logger, dbLogger: logger, eventLogger: logger }));
 
-import { readAccountActivity, type AccountActivity } from "@/lib/agent/operator-account-activity";
+import { readAccountActivity, readAccountActivityAsOperator, type AccountActivity } from "@/lib/agent/operator-account-activity";
 
 const OPERATOR = { role: "SUPER_ADMIN", fromApiKey: false, organizationId: "org-1" };
 const WINDOW = { windowStart: new Date("2026-12-03T05:00:00.000Z"), windowEnd: new Date("2026-12-03T10:00:00.000Z") };
@@ -144,5 +146,34 @@ describe("it never throws and never answers a false zero", () => {
   it("a failure of that question itself is `unavailable` too", async () => {
     seesEveryTenant.mockRejectedValue(new Error("boom"));
     expect(await readAccountActivity(OPERATOR, WINDOW)).toEqual({ unavailable: true, reason: "read-failed" });
+  });
+});
+
+/**
+ * The second entry has ONE wall, the lane: its caller must already have passed
+ * the operator check. So who calls it is pinned here, and how.
+ */
+describe("the entry for a caller that already passed the operator wall (the Admin, Infra page)", () => {
+  it("gives the same counts, and the same `unavailable` when they cannot be read", async () => {
+    const activity = (await readAccountActivityAsOperator(WINDOW)) as AccountActivity;
+    expect(activity.window.resetsRequested).toBe(3);
+    expect(activity.last7Days).toEqual({ resetsRequested: 9, resetsCompleted: 7 });
+    seesEveryTenant.mockResolvedValue(false);
+    expect(await readAccountActivityAsOperator(WINDOW)).toEqual({ unavailable: true, reason: "lane-bound" });
+  });
+
+  it("is called from one file, and only for the platform view", () => {
+    const callers: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (/\.tsx?$/.test(name) && readFileSync(path, "utf8").includes("readAccountActivityAsOperator")) callers.push(path);
+      }
+    };
+    walk("src");
+    expect(callers.sort()).toEqual(["src/lib/agent/operator-account-activity.ts", "src/lib/infra/aws-ops.ts"]);
+    // A tenant's admin opens the same page: the section is skipped, never fetched and hidden.
+    expect(readFileSync("src/lib/infra/aws-ops.ts", "utf8")).toContain("isOperator ? fetchAccountActivity() : notForTenants({ info: null })");
   });
 });

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   RefreshCw, Rocket, Mail, BellRing, Cpu, Loader2, AlertTriangle, CheckCircle2, ExternalLink, Timer, ScrollText, MailWarning,
   Database, Server, Layers, Archive, BellOff, GitCommit, ShieldCheck, ShieldAlert, Radio, Activity, HardDrive,
-  Bot,
+  Bot, KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -47,6 +47,7 @@ interface Snapshot {
   metrics: { status: string; error?: string; instanceId: string | null; values: { label: string; value: number | null; unit: string }[] };
   jobs: { status: string; error?: string; workerLastSeen: string | null; rows: { job: string; cadence: string; lastStatus: string | null; lastRunAt: string | null; lastDurationMs: number | null; lastError: string | null; ok24h: number; failed24h: number }[] };
   recentErrors: { status: string; error?: string; rows: { level: string; module: string; message: string; at: string }[] };
+  accounts: { status: string; error?: string; info: null | { window: { resetsRequested: number; resetsCompleted: number; resetsThatConfirmedTheAddress: number; accountSignUps: number; addressesConfirmed: number; accountsCreated: number }; last7Days: { resetsRequested: number; resetsCompleted: number } } };
   agent: { status: string; error?: string; info: null | { runs24h: number; failed24h: number; turnLimit24h: number; stuck24h: number; toolCalls24h: number; writes24h: number; refusals24h: number; approvalsRequested24h: number; approvalsRun24h: number; toolErrors24h: number; people24h: number; tokens24h: number; runs7d: number } };
   emailFailures: { status: string; error?: string; rows: { to: string; subject: string; error: string | null; templateSlug: string | null; at: string }[] };
 }
@@ -785,7 +786,8 @@ export default function InfraPage() {
 
           {/* Abuse / auth — the only place a brute-force attempt or a client stuck
               in a retry loop would ever surface on this page. */}
-          <Card id="abuse" className="scroll-mt-4">
+          <div className="flex flex-col gap-4">
+          <Card id="abuse" className={`scroll-mt-4 ${isOperator ? "" : "flex-1"}`}>
             <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-primary" /> Abuse &amp; auth (24h)</CardTitle></CardHeader>
             <CardContent>
               <StatusNote status={snap.abuse.status} error={snap.abuse.error} unconfiguredHint="No log history." />
@@ -801,6 +803,39 @@ export default function InfraPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Password resets and account sign-ups (Dec 3, 2026): what the log cannot
+              show, since it holds only what went wrong. Counts for the whole
+              deployment, so the operator's view only. Numbers, never a person.
+              Under Abuse & auth, in its column: a fourth card would sit alone on a row. */}
+          {isOperator && (
+          <Card id="accounts" className="flex-1 scroll-mt-4">
+            <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" /> Password resets &amp; sign-ups (24h)</CardTitle></CardHeader>
+            <CardContent>
+              <StatusNote status={snap.accounts.status} error={snap.accounts.error} unconfiguredHint="No counts." />
+              {snap.accounts.status === "ok" && snap.accounts.info && (
+                <div className="space-y-1.5">
+                  {(
+                    [
+                      ["Resets asked for", snap.accounts.info.window.resetsRequested, "Reset emails asked for, for an account that exists."],
+                      ["Resets completed", snap.accounts.info.window.resetsCompleted, `New passwords set through a reset link. ${snap.accounts.info.window.resetsThatConfirmedTheAddress} of them also confirmed the email address.`],
+                      ["Asked for / completed, 7 days", `${snap.accounts.info.last7Days.resetsRequested} / ${snap.accounts.info.last7Days.resetsCompleted}`, "Several asked for and none completed may mean the reset email or its link is failing. Some people never follow the link."],
+                      ["Account sign-ups", snap.accounts.info.window.accountSignUps, "Accounts made on the sign-up page."],
+                      ["Addresses confirmed", snap.accounts.info.window.addressesConfirmed, "Accounts whose email address was confirmed: a confirmation link, an invitation or a reset."],
+                      ["New accounts", snap.accounts.info.window.accountsCreated, "Created through any door: sign-up, registration, an abstract, an invitation."],
+                    ] as const
+                  ).map(([label, value, hint]) => (
+                    <div key={label} className="flex items-center justify-between gap-2 text-sm" title={hint}>
+                      <span className="text-muted-foreground">{label}</span>
+                      <span className="font-mono tabular-nums">{typeof value === "number" ? value.toLocaleString() : value}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          )}
+          </div>
 
           {/* AI agent usage: what the stored runs say. Counts only; nothing
               here names a person, an event or a message. */}

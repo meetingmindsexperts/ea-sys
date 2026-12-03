@@ -100,6 +100,21 @@ export async function readAccountActivity(
   window: { windowStart: Date; windowEnd: Date },
 ): Promise<AccountActivity | AccountActivityUnavailable | null> {
   if (caller.fromApiKey || !canActAsPlatformOperator({ role: caller.role, organizationId: caller.organizationId })) return null;
+  return readAccountActivityAsOperator(window);
+}
+
+/**
+ * The same counts for a caller that has ALREADY passed the operator wall and
+ * holds no role to show: the Admin, Infra page's snapshot, which is built for
+ * the platform scope only after its route asked `canActAsPlatformOperator`
+ * (src/app/api/admin/infra/route.ts, and `isOperator` in aws-ops.ts). Never
+ * call it from anywhere that has not: this half has one wall, the lane.
+ * Never throws.
+ */
+export async function readAccountActivityAsOperator(window: {
+  windowStart: Date;
+  windowEnd: Date;
+}): Promise<AccountActivity | AccountActivityUnavailable> {
   try {
     if (!(await operatorSeesEveryTenant("AuditLog"))) {
       apiLogger.error({ msg: "mcp:system-log-summary:accounts-lane-bound" });

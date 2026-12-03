@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Admin, Infra: a card for password resets and sign-ups (December 3, 2026)
+
+Owner, of the counts the log summary gained that day: "where do I see these counts in the platform?", then "might as well add the card". They were in the routine's answers and nowhere on a page.
+
+The Infra page has a card, "Password resets & sign-ups (24h)", under Abuse & auth in that card's column: resets asked for, resets completed (the tooltip says how many confirmed the address), asked for against completed over seven days, account sign-ups, addresses confirmed, new accounts. It is the same read as the tool's (`operator-account-activity.ts`), through a second entry, `readAccountActivityAsOperator`, for a caller that has already passed the operator wall: the snapshot calls it only for the platform scope, which the route sets only after `canActAsPlatformOperator`, and a test pins that it has no other caller. An organisation's admin, who opens the same page for their own numbers, gets no card and the section is never fetched (`operator-only`). When the counts cannot be read the card says so instead of showing zeros.
+
+Checked in the browser on the local copy: the card for a super admin, level with the cards beside it; no card and an unchanged row for an admin, whose snapshot answers `operator-only`. Console clean.
+
 ### Log summary for the operator: counts of password resets and account sign-ups (December 3, 2026)
 
 Owner, of the production log watch: "keep an eye on upcoming password resets and account sign ups", then "build it" for the counts. The stored log holds warnings and errors only, so the watch saw a reset that went wrong and never one that worked: people asking for a reset and nobody completing one (the email not arriving, a dead link) was invisible.

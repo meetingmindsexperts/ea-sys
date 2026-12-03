@@ -51,6 +51,7 @@ import { runWithTenant } from "@/lib/tenant-context";
 import { EXPECTED_JOBS } from "@/lib/worker-jobs";
 import { getBuildInfo } from "@/lib/build-info";
 import { getAlertSilence } from "@/lib/admin-alert";
+import { readAccountActivityAsOperator, type AccountActivity } from "@/lib/agent/operator-account-activity";
 
 const REGION = process.env.AWS_CLOUDWATCH_REGION || process.env.AWS_REGION || "ap-south-1";
 const SES_REGION = process.env.AWS_SES_REGION || process.env.AWS_REGION || "ap-south-1";
@@ -399,6 +400,8 @@ export interface InfraSnapshot {
   recentErrors: { status: SourceStatus; error?: string; rows: LogRow[] };
   emailFailures: { status: SourceStatus; error?: string; rows: EmailFailRow[] };
   agent: { status: SourceStatus; error?: string; info: AgentUsage | null };
+  /** Password resets and account sign-ups in the last 24 hours, with seven days of asked against completed. Operator only: whole deployment. */
+  accounts: { status: SourceStatus; error?: string; info: AccountActivity | null };
 }
 
 /**
@@ -1881,6 +1884,21 @@ export async function fetchUploads(): Promise<InfraSnapshot["uploads"]> {
   }
 }
 
+/**
+ * Password resets and account sign-ups in the last 24 hours (Dec 3, 2026): the
+ * counts the operator's log summary gives over MCP, on a page. Only ever called
+ * for the platform scope (`isOperator` below): the read is deployment-wide.
+ */
+async function fetchAccountActivity(): Promise<InfraSnapshot["accounts"]> {
+  const windowEnd = new Date();
+  const activity = await readAccountActivityAsOperator({ windowStart: new Date(windowEnd.getTime() - 24 * 3600_000), windowEnd });
+  if ("unavailable" in activity) {
+    const why = activity.reason === "lane-bound" ? "this database hides other organisations' rows from the read" : "a count failed; see the error log";
+    return { status: "error", error: `The counts could not be read: ${why}.`, info: null };
+  }
+  return { status: "ok", info: activity };
+}
+
 // ── Public ─────────────────────────────────────────────────────────
 
 export async function getInfraSnapshot(
@@ -1909,7 +1927,7 @@ export async function getInfraSnapshot(
     Promise.resolve({ status: "operator-only" as const, ...empty });
 
   const instanceId = isOperator ? await getInstanceId() : null;
-  const [deploys, alarms, ses, metrics, jobs, recentErrors, emailFailures, database, worker, queues, backup, alerts, heartbeat, errorTrend, abuse, dr, uploads, agent] =
+  const [deploys, alarms, ses, metrics, jobs, recentErrors, emailFailures, database, worker, queues, backup, alerts, heartbeat, errorTrend, abuse, dr, uploads, agent, accounts] =
     await Promise.all([
       isOperator ? fetchDeploys() : notForTenants({ runs: [] }),
       isOperator ? fetchAlarms() : notForTenants({ inAlarm: [] }),
@@ -1929,6 +1947,7 @@ export async function getInfraSnapshot(
       isOperator ? fetchDr() : notForTenants({ rows: [] }),
       isOperator ? fetchUploads() : notForTenants({ info: null }),
       fetchAgentUsage(scope),
+      isOperator ? fetchAccountActivity() : notForTenants({ info: null }),
     ]);
   const snap: InfraSnapshot = {
     scope: scope.kind,
@@ -1953,6 +1972,7 @@ export async function getInfraSnapshot(
     recentErrors,
     emailFailures,
     agent,
+    accounts,
   };
   cache.set(key, { at: Date.now(), snap });
   return snap;
