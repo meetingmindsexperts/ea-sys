@@ -53,7 +53,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { db } from "@/lib/db";
 import { apiLogger } from "@/lib/logger";
 import { canActAsPlatformOperator } from "@/lib/platform-operator";
-import { readAccountActivity, type AccountActivity } from "./operator-account-activity";
+import { readAccountActivity, type AccountActivity, type AccountActivityUnavailable } from "./operator-account-activity";
 
 export const SYSTEM_LOG_SUMMARY_TOOL = "get_system_log_summary";
 
@@ -102,8 +102,8 @@ export interface LogSummary {
   truncated: { errors: boolean; others: boolean };
   /** More distinct messages than are listed. */
   groupsOmitted: number;
-  /** Password resets and account sign-ups in the window: only when asked for, and counts only. */
-  accounts?: AccountActivity;
+  /** Password resets and account sign-ups in the window: only when asked for, and counts only (or that they could not be read). */
+  accounts?: AccountActivity | AccountActivityUnavailable;
 }
 
 const NOTE =
@@ -341,10 +341,9 @@ export function registerOperatorLogTool(server: McpServer, caller: OperatorToolC
           totals: Object.fromEntries(counts.map((c) => [c.level, c._count._all])),
           truncated,
         });
-        if (input.accounts) {
-          const accounts = await readAccountActivity(caller, { windowStart, windowEnd });
-          if (accounts) summary.accounts = accounts;
-        }
+        // Never throws: a failed count is `unavailable` in the answer, and the log summary stands.
+        const accounts = input.accounts ? await readAccountActivity(caller, { windowStart, windowEnd }) : undefined;
+        if (accounts) summary.accounts = accounts;
         // Who read the log, how far back, and what for.
         apiLogger.info({
           msg: "mcp:system-log-summary",
@@ -354,7 +353,8 @@ export function registerOperatorLogTool(server: McpServer, caller: OperatorToolC
           level,
           examples: input.examples ?? 0,
           filtered: Boolean(input.contains),
-          accounts: Boolean(input.accounts),
+          // What became of the counts, not only whether they were asked for.
+          accounts: accountsOutcome(accounts),
           rows: rows.length,
           groups: summary.groups.length,
         });
@@ -366,6 +366,12 @@ export function registerOperatorLogTool(server: McpServer, caller: OperatorToolC
     },
   );
   return true;
+}
+
+function accountsOutcome(accounts: AccountActivity | AccountActivityUnavailable | null | undefined): string {
+  if (accounts === undefined) return "not-asked";
+  if (accounts === null) return "refused";
+  return "unavailable" in accounts ? accounts.reason : "given";
 }
 
 type LevelChoice = "warn_and_error" | "error" | "all";

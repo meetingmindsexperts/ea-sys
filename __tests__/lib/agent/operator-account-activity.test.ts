@@ -7,24 +7,26 @@
  *  - WHAT is asked of the database: the two reset actions, the sign-up mark
  *    and the two account dates, each inside the window; the week's two counts
  *    over seven days to the window's end;
- *  - WHAT leaves: numbers and one fixed note. No id, name or address.
+ *  - WHAT leaves: numbers and one fixed note. No id, name or address;
+ *  - IT NEVER THROWS and never answers a false zero: a failed count, or a
+ *    lane that row security binds, is `unavailable` with a short code, so the
+ *    log summary beside it still stands (review of 99f05b898).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { operator } = vi.hoisted(() => ({
+const { operator, seesEveryTenant, logger } = vi.hoisted(() => ({
   operator: {
     auditLog: { count: vi.fn() },
     accountProfile: { count: vi.fn() },
     user: { count: vi.fn() },
   },
+  seesEveryTenant: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("@/lib/db", () => ({ db: {}, dbOperator: operator, tenantTransaction: vi.fn() }));
-vi.mock("@/lib/logger", () => {
-  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
-  return { apiLogger: logger, authLogger: logger, dbLogger: logger, eventLogger: logger };
-});
+vi.mock("@/lib/db", () => ({ db: {}, dbOperator: operator, operatorSeesEveryTenant: seesEveryTenant, tenantTransaction: vi.fn() }));
+vi.mock("@/lib/logger", () => ({ apiLogger: logger, authLogger: logger, dbLogger: logger, eventLogger: logger }));
 
-import { readAccountActivity } from "@/lib/agent/operator-account-activity";
+import { readAccountActivity, type AccountActivity } from "@/lib/agent/operator-account-activity";
 
 const OPERATOR = { role: "SUPER_ADMIN", fromApiKey: false, organizationId: "org-1" };
 const WINDOW = { windowStart: new Date("2026-12-03T05:00:00.000Z"), windowEnd: new Date("2026-12-03T10:00:00.000Z") };
@@ -35,6 +37,7 @@ type AuditWhere = { action: string; createdAt: { gte: Date; lte: Date }; changes
 beforeEach(() => {
   vi.clearAllMocks();
   delete process.env.PLATFORM_ORG_ID;
+  seesEveryTenant.mockResolvedValue(true);
   // Each count answers from what it was asked, so a swapped argument shows.
   operator.auditLog.count.mockImplementation(async ({ where }: { where: AuditWhere }) => {
     const week = where.createdAt.gte.getTime() === WEEK_START.getTime();
@@ -56,6 +59,7 @@ describe("who may read the counts", () => {
     ["a caller with no role", { ...OPERATOR, role: null }],
   ])("%s gets null and nothing is read", async (_who, caller) => {
     expect(await readAccountActivity(caller, WINDOW)).toBeNull();
+    expect(seesEveryTenant).not.toHaveBeenCalled();
     expect(operator.auditLog.count).not.toHaveBeenCalled();
     expect(operator.accountProfile.count).not.toHaveBeenCalled();
     expect(operator.user.count).not.toHaveBeenCalled();
@@ -71,7 +75,7 @@ describe("who may read the counts", () => {
 
 describe("what it counts", () => {
   it("six counts for the window and two for the seven days to its end", async () => {
-    const activity = await readAccountActivity(OPERATOR, WINDOW);
+    const activity = (await readAccountActivity(OPERATOR, WINDOW)) as AccountActivity;
     expect(activity?.window).toEqual({
       resetsRequested: 3,
       resetsCompleted: 2,
@@ -106,20 +110,39 @@ describe("what it counts", () => {
 });
 
 describe("what leaves", () => {
-  it("numbers and one fixed note: every value under the two blocks is a number", async () => {
-    const activity = await readAccountActivity(OPERATOR, WINDOW);
-    expect(Object.keys(activity ?? {}).sort()).toEqual(["last7Days", "note", "window"]);
-    for (const value of [...Object.values(activity!.window), ...Object.values(activity!.last7Days)]) {
+  // The mock client has nothing but `count`: a findMany or findFirst added to the
+  // file would throw, and the answer here would be `unavailable`, not the counts.
+  it("numbers and one fixed note: every value under the two blocks is a number, and no row was fetched", async () => {
+    const activity = (await readAccountActivity(OPERATOR, WINDOW)) as AccountActivity;
+    expect(Object.keys(activity).sort()).toEqual(["last7Days", "note", "window"]);
+    for (const value of [...Object.values(activity.window), ...Object.values(activity.last7Days)]) {
       expect(typeof value).toBe("number");
     }
-    expect(activity?.note).toMatch(/^Counts from the database/);
+    expect(activity.note).toMatch(/^Counts from the database/);
+    // A diagnosis the numbers cannot carry is not stated as one.
+    expect(activity.note).toMatch(/MAY mean/);
+  });
+});
+
+describe("it never throws and never answers a false zero", () => {
+  it("a count that fails is `unavailable`, logged, and the cause stays out of the answer", async () => {
+    operator.user.count.mockRejectedValue(new Error("connection refused to 10.0.0.5"));
+    const answer = await readAccountActivity(OPERATOR, WINDOW);
+    expect(answer).toEqual({ unavailable: true, reason: "read-failed" });
+    expect(JSON.stringify(answer)).not.toContain("10.0.0.5");
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "mcp:system-log-summary:accounts-failed" }));
   });
 
-  it("only ever counts: no row is fetched, so no row can leave", async () => {
-    await readAccountActivity(OPERATOR, WINDOW);
-    // The mock has nothing but `count`: a findMany or findFirst would have thrown above.
-    expect(Object.keys(operator.auditLog)).toEqual(["count"]);
-    expect(Object.keys(operator.user)).toEqual(["count"]);
-    expect(Object.keys(operator.accountProfile)).toEqual(["count"]);
+  it("where row security binds the privileged lane, it says so and counts nothing: zero resets would be a lie", async () => {
+    seesEveryTenant.mockResolvedValue(false);
+    expect(await readAccountActivity(OPERATOR, WINDOW)).toEqual({ unavailable: true, reason: "lane-bound" });
+    expect(seesEveryTenant).toHaveBeenCalledWith("AuditLog");
+    expect(operator.auditLog.count).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ msg: "mcp:system-log-summary:accounts-lane-bound" }));
+  });
+
+  it("a failure of that question itself is `unavailable` too", async () => {
+    seesEveryTenant.mockRejectedValue(new Error("boom"));
+    expect(await readAccountActivity(OPERATOR, WINDOW)).toEqual({ unavailable: true, reason: "read-failed" });
   });
 });

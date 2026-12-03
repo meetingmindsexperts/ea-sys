@@ -23,9 +23,18 @@
  * TWO WALLS, both here (platform-operator.ts): the caller must be the platform
  * operator signed in as a person, AND the read is on the privileged lane.
  * Anyone else gets null and nothing is read.
+ *
+ * IT NEVER THROWS, AND NEVER ANSWERS A FALSE ZERO (review of 99f05b898). The
+ * counts are an addition to a health check whose caller reads a failed tool as
+ * "the application may be down": a failed count must not fail the log summary
+ * beside it, so the answer is then `unavailable` with a short reason. The same
+ * answer is given where the "privileged" lane is in fact bound by row security
+ * (a database with policies and no operator connection): every reset would
+ * count as zero there, under a note that says "the whole deployment".
  */
 
-import { dbOperator } from "@/lib/db";
+import { dbOperator, operatorSeesEveryTenant } from "@/lib/db";
+import { apiLogger } from "@/lib/logger";
 import { canActAsPlatformOperator } from "@/lib/platform-operator";
 
 /** The audit actions the two reset routes write (forgot-password and reset-password). */
@@ -42,7 +51,12 @@ export interface AccountActivityCounts {
   resetsThatConfirmedTheAddress: number;
   /** Accounts made at /signup. */
   accountSignUps: number;
-  /** Accounts whose address was confirmed: a confirmation link, an invitation, or a reset. */
+  /**
+   * Accounts whose address is confirmed, by the DATE it carries now: a confirmation link, an
+   * invitation, or a reset. A date, not an event: a later confirmation of the same account moves it
+   * to the later window, a staff change of the address clears it, and the one-off
+   * scripts/confirm-proven-accounts.ts stamps many at once.
+   */
   addressesConfirmed: number;
   /** Accounts created through any door: sign-up, registration, an abstract, an invitation. */
   accountsCreated: number;
@@ -56,6 +70,13 @@ export interface AccountActivity {
   last7Days: Pick<AccountActivityCounts, "resetsRequested" | "resetsCompleted">;
 }
 
+/** The counts could not be given. A short code, never the cause in words. */
+export interface AccountActivityUnavailable {
+  unavailable: true;
+  /** `read-failed`: a count failed. `lane-bound`: this database hides other organisations' rows from the read. */
+  reason: "read-failed" | "lane-bound";
+}
+
 export interface AccountActivityCaller {
   role: string | null;
   fromApiKey: boolean;
@@ -64,17 +85,34 @@ export interface AccountActivityCaller {
 
 const NOTE =
   "Counts from the database, for the whole deployment. Numbers only. A reset asked for and never completed is usually a person who did not follow the link; " +
-  "several asked for and none completed over seven days means the email or the link is failing.";
+  "several asked for and none completed over seven days MAY mean the email or the link is failing: anyone can ask for a reset of an address they know, so read it beside the log's own failures.";
 
 const count = (action: string, since: Date, until: Date, extra: Record<string, unknown> = {}) =>
   dbOperator.auditLog.count({ where: { action, createdAt: { gte: since, lte: until }, ...extra } });
 
-/** The counts, or null (and nothing read) for anyone who is not the platform operator signed in as a person. */
+/**
+ * The counts; `unavailable` when they could not be read; or null (and nothing
+ * read) for anyone who is not the platform operator signed in as a person.
+ * Never throws.
+ */
 export async function readAccountActivity(
   caller: AccountActivityCaller,
   window: { windowStart: Date; windowEnd: Date },
-): Promise<AccountActivity | null> {
+): Promise<AccountActivity | AccountActivityUnavailable | null> {
   if (caller.fromApiKey || !canActAsPlatformOperator({ role: caller.role, organizationId: caller.organizationId })) return null;
+  try {
+    if (!(await operatorSeesEveryTenant("AuditLog"))) {
+      apiLogger.error({ msg: "mcp:system-log-summary:accounts-lane-bound" });
+      return { unavailable: true, reason: "lane-bound" };
+    }
+    return await countAccountActivity(window);
+  } catch (err) {
+    apiLogger.error({ err, msg: "mcp:system-log-summary:accounts-failed" });
+    return { unavailable: true, reason: "read-failed" };
+  }
+}
+
+async function countAccountActivity(window: { windowStart: Date; windowEnd: Date }): Promise<AccountActivity> {
   const { windowStart, windowEnd } = window;
   const weekStart = new Date(windowEnd.getTime() - SEVEN_DAYS_MS);
   const inWindow = { gte: windowStart, lte: windowEnd };

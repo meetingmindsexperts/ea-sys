@@ -232,7 +232,18 @@ describe("what a call reads and answers", () => {
     expect(caller).toMatchObject({ role: "SUPER_ADMIN", fromApiKey: false, organizationId: "org-1" });
     expect(window.windowStart.toISOString()).toBe(summary.windowStart);
     expect(window.windowEnd.toISOString()).toBe(summary.windowEnd);
-    expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ msg: "mcp:system-log-summary", accounts: true }));
+    expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ msg: "mcp:system-log-summary", accounts: "given" }));
+  });
+
+  it("the log line says what became of the counts: not asked for, refused, or unavailable", async () => {
+    await call();
+    expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ accounts: "not-asked" }));
+    readAccountActivity.mockResolvedValue(null);
+    await call({ accounts: true });
+    expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ accounts: "refused" }));
+    readAccountActivity.mockResolvedValue({ unavailable: true, reason: "read-failed" });
+    await call({ accounts: true });
+    expect(logger.info).toHaveBeenLastCalledWith(expect.objectContaining({ accounts: "read-failed" }));
   });
 
   it("a refusal by the counts' own wall leaves the summary without them, never an error", async () => {
@@ -240,6 +251,18 @@ describe("what a call reads and answers", () => {
     const result = await call({ accounts: true });
     expect(result.isError).toBeUndefined();
     expect(JSON.parse(result.content[0].text) as LogSummary).not.toHaveProperty("accounts");
+  });
+
+  it("counts that could not be read never fail the log summary: it stands, with `unavailable` beside it", async () => {
+    mockDb.systemLog.findMany.mockImplementation(async (args: { where: { level: unknown } }) =>
+      args.where.level === "warn" ? [{ level: "warn", message: line({ msg: "x" }), timestamp: at("2026-12-03T09:00:00Z") }] : [],
+    );
+    readAccountActivity.mockResolvedValue({ unavailable: true, reason: "read-failed" });
+    const result = await call({ accounts: true });
+    expect(result.isError).toBeUndefined();
+    const summary = JSON.parse(result.content[0].text) as LogSummary;
+    expect(summary.groups.map((g) => g.name)).toEqual(["x"]);
+    expect(summary.accounts).toEqual({ unavailable: true, reason: "read-failed" });
   });
 
   it("a database failure is an error result and a log line, never a throw and never the cause in the answer", async () => {

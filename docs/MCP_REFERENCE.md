@@ -145,15 +145,28 @@ connected through OAuth as themselves, the same people who can open the
 | `get_system_log_summary` | For the last 1 to 72 hours (default 4): each warning and error message name with its count and its first and last time, plus true totals per level. Read-only |
 
 Inputs: `hours`, `level` (`warn_and_error`, `error`, `all`), `examples`
-(0 to 3, default 0), `contains` (part of a message name).
+(0 to 3, default 0), `contains` (part of a message name), `accounts`
+(default false).
+
+**`accounts: true` adds counts of password resets and account sign-ups**
+(Dec 3, 2026) for the same window: resets asked for, completed, and how many
+of those confirmed the address; accounts made at `/signup`; addresses
+confirmed; accounts created; and asked for against completed over the seven
+days to the window's end. The log holds only what went wrong; these say how
+much happened. They are numbers from the database (`AuditLog`, `User`,
+`AccountProfile`), for the whole deployment, read on the privileged lane by
+`src/lib/agent/operator-account-activity.ts`. When they cannot be read the
+block says `unavailable` with a short reason and the log summary still stands.
+"Addresses confirmed" counts the date an account carries now, so a later
+confirmation of the same account moves it.
 
 **It returns no text from a log line.** Anyone on the internet can make the
 application log text of their choosing (a slug, a user agent), and an
 assistant reading that text could take it for an instruction. Names are the
 developers' own message names; an example is the line's identifiers, numbers
 and short codes, with every other value replaced by a note such as
-`[text, 38 chars]`. To read a line in full, open `/logs`. Reads the database
-log table only (warnings and errors, 30 days), not CloudWatch.
+`[text, 38 chars]`. To read a line in full, open `/logs`. The log it reads is
+the database log table only (warnings and errors, 30 days), not CloudWatch.
 
 The grant that reaches it lasts 30 days and renews, longer than the 48 hour
 browser session the `/logs` page needs. Revoke the connector's grant to end it.
