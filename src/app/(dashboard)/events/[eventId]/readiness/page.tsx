@@ -229,7 +229,7 @@ export default function EventReadinessPage() {
         description="Desk, badges, check-in."
       >
         <ul className="space-y-2">
-          <Check>Invite <strong>Onsite Staff</strong> accounts (Settings &rarr; Users) for the registration desk — they can add walk-ins, check people in, and print badges (money is hidden from them).</Check>
+          <Check>Invite <strong>Onsite Staff</strong> accounts (Settings &rarr; Team) for the registration desk — they can add walk-ins, check people in, and print badges (they see payment amounts on the events you assign them to).</Check>
           <Check>If in Dubai, turn on <strong>DTCM barcode</strong> and import the barcodes 1&ndash;2 days before.</Check>
           <Check>Test the <strong>check-in scanner</strong> (camera or USB scanner) and <strong>badge printing</strong> (one badge per print).</Check>
           <Check>Ensure the desk has a <strong>reliable wired/stable internet</strong> connection — every scan is a live action.</Check>

@@ -38,8 +38,8 @@ test("an admin adds a Host, and the agenda offers and shows it", async ({ page }
   let speakerId: string | null = null;
   let sessionId: string | null = null;
   try {
-    // Settings, General: add Host (runs the session), hide Panelist, save.
-    await page.goto("/settings");
+    // Settings, Form fields: add Host (runs the session), hide Panelist, save.
+    await page.goto("/settings?tab=form-fields");
     const card = page.locator("div").filter({ has: page.getByText("Session roles", { exact: true }) }).filter({ has: page.getByLabel("Add a role") }).last();
     await card.getByLabel("Add a role").fill("Host");
     await card.getByRole("combobox", { name: "What the new role does" }).click();

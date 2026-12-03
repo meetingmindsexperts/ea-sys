@@ -200,7 +200,7 @@ export function useOrganizations(enabled = false) {
 }
 
 // ============ NEW EVENT DEFAULTS (per organisation) ============
-/** The registration types a new event starts with (Settings → General). */
+/** The registration types a new event starts with (Settings → Form fields). */
 export function useDefaultRegistrationTypes() {
   return useQuery({
     queryKey: queryKeys.newEventDefaults,

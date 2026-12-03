@@ -1,7 +1,7 @@
 /**
  * The registration types a new event starts with, set PER ORGANISATION in
  * `Organization.settings.defaultRegistrationTypes` (an ordered list of names)
- * and edited on Settings → General. A missing or empty list means a new event
+ * and edited on Settings → Form fields. A missing or empty list means a new event
  * starts with none: the names are one customer's (medical) vocabulary, not a
  * platform default.
  *

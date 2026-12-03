@@ -81,16 +81,27 @@ async function unassignFromEvent(eventId: string, userId: string) {
  * ORGANIZER via `denyReviewer`, and `/api/organization/users` admits
  * ORGANIZER for ONSITE accounts only (create + delete).
  */
-export function OnsiteStaffCard() {
+/** The card's list. The Team list above it refreshes this when it changes an account. */
+export const ONSITE_STAFF_QUERY_KEY = ["onsite-staff"] as const;
+
+/**
+ * `onChanged`: the card sits under the Team list, which holds the same accounts
+ * (an onsite account is a team account): told whenever this card creates,
+ * assigns or deletes, so the list above never shows a stale row.
+ */
+export function OnsiteStaffCard({ onChanged }: { onChanged?: () => void } = {}) {
   const qc = useQueryClient();
   const { data, isLoading, isError } = useQuery({
-    queryKey: ["onsite-staff"],
+    queryKey: ONSITE_STAFF_QUERY_KEY,
     queryFn: fetchOnsiteStaff,
   });
   const staff = data?.onsiteStaff ?? [];
   const events = data?.events ?? [];
   const eventName = (id: string) => events.find((e) => e.id === id)?.name ?? "Unknown event";
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["onsite-staff"] });
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ONSITE_STAFF_QUERY_KEY });
+    onChanged?.();
+  };
 
   const [addOpen, setAddOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<OnsiteStaff | null>(null);
@@ -182,7 +193,7 @@ export function OnsiteStaffCard() {
           <CardDescription>
             Registration-desk staff scoped to specific events — they can add registrations, check
             attendees in, and print badges, but <strong>only for the events you assign them to</strong>.
-            Money is always hidden. Remove them from an event (or delete the account) to revoke access.
+            They see payment amounts on those events. Remove them from an event (or delete the account) to revoke access.
           </CardDescription>
         </div>
         <Button onClick={() => setAddOpen(true)} className="shrink-0">

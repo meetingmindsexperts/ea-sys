@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Settings: the lists every event starts from move to Form fields (December 3, 2026)
+
+Owner: "move fields from general to form fields". The second step of reorganising the organisation's Settings. General now holds the organisation's own details only. "New event defaults" (the registration types a new event starts with) and "Session roles" moved to the Form fields tab, under Fields, Role and Specialty. Who may edit them is unchanged (`org.settings`); organisers still read them. The tab is shown to someone holding either `formFields.manage` or `org.settings`, each card keeping its own rule, so nobody who could edit these two lists lost them. A Member, who has no Form fields tab, no longer sees their read-only copy.
+
+Review of c282cb96a, the Team tab and the approval cards (0 BLOCKER, 0 HIGH, 1 MED, 4 LOW). Fixed: MED, the Team list and the Onsite card under it list the same onsite accounts from two reads, and a change in one left the other stale until a reload (an account added from Add User did not appear in the card where its events are assigned); either now refreshes the other. Also fixed: `docs/ROLES_AND_PERMISSIONS.md` still named the removed tab; and, older, the card and the event's readiness list told organisers that onsite staff never see money, when they see payment amounts on the events they are assigned to (`finance.view`), as the user guide says. Left, in `docs/ROADMAP.md`.
+
 ### Settings: Onsite Staff sits on the Team tab, and the two approval cards sit side by side (December 3, 2026)
 
 Owner: "I am thinking to reorganize settings in organizations, to start combine Team and onsite staff into one tab for now", and "In approvals, make them 2 col layout instead of one below another". The first step of a reorganisation of the organisation's Settings.

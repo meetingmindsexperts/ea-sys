@@ -95,7 +95,7 @@ import { BillingSettingsCard } from "@/components/settings/billing-settings-card
 import { NewEventDefaultsCard } from "@/components/settings/new-event-defaults-card";
 import { SessionRolesCard } from "@/components/settings/session-roles-card";
 import { BillingAccountsCard } from "@/components/settings/billing-accounts-card";
-import { OnsiteStaffCard } from "@/components/settings/onsite-staff-card";
+import { ONSITE_STAFF_QUERY_KEY, OnsiteStaffCard } from "@/components/settings/onsite-staff-card";
 import { FieldSwitchesCard, FormFieldsCard } from "@/components/settings/form-fields-card";
 import { RoleAnswersCard } from "@/components/settings/role-answers-card";
 import { CatalogueSettingsCard } from "@/components/settings/catalogue-settings-card";
@@ -285,7 +285,11 @@ export default function SettingsPage() {
   if (canEditOrg) visibleTabs.add("catalogue");
   if (isSuperAdmin && rolesTabEnabled) visibleTabs.add("roles");
   if (isSuperAdmin && procurementEnabled) visibleTabs.add("approvals");
-  if (canManageFormFields) visibleTabs.add("form-fields");
+  // Form fields also holds the lists that came from General on Dec 3, 2026 (the
+  // types a new event starts with, the session roles), which org.settings edits:
+  // someone holding either key gets the tab, and each card keeps its own rule.
+  const showFormFieldsTab = canManageFormFields || canEditOrg;
+  if (showFormFieldsTab) visibleTabs.add("form-fields");
   if (canManageBilling) visibleTabs.add("billing");
   if (canUseIntegrations) visibleTabs.add("integrations");
   if (canManageApiKeys) visibleTabs.add("api-keys");
@@ -370,6 +374,13 @@ export default function SettingsPage() {
     fetchUsers();
   }, [fetchUsers]);
 
+  // After a change to an account: the Team list, and the Onsite card under it,
+  // which lists the same onsite accounts from its own query (review of c282cb96a).
+  const refreshTeam = () => {
+    fetchUsers();
+    void qc.invalidateQueries({ queryKey: ONSITE_STAFF_QUERY_KEY });
+  };
+
   const handleSaveOrganization = async () => {
     const website = orgFormData.website.trim();
     if (website && !isHttpsLink(website)) {
@@ -437,7 +448,7 @@ export default function SettingsPage() {
         });
         if (res.ok) {
           toast.success("User updated successfully");
-          fetchUsers();
+          refreshTeam();
           setIsUserDialogOpen(false);
           resetUserForm();
         } else {
@@ -489,7 +500,7 @@ export default function SettingsPage() {
               { duration: 5000 }
             );
           }
-          fetchUsers();
+          refreshTeam();
           setIsUserDialogOpen(false);
           resetUserForm();
         } else {
@@ -562,7 +573,7 @@ export default function SettingsPage() {
         return;
       }
       toast.success(granting ? `${name} can now open HR` : `${name} can no longer open HR`);
-      fetchUsers();
+      refreshTeam();
     } catch (error) {
       console.error("Error updating HR access:", error);
       toast.error("Couldn't change HR access");
@@ -597,7 +608,7 @@ export default function SettingsPage() {
         return;
       }
       toast.success(deactivating ? `${name} deactivated` : `${name} reactivated`);
-      fetchUsers();
+      refreshTeam();
     } catch (error) {
       console.error("Error updating user:", error);
       toast.error("Couldn't update this user");
@@ -612,7 +623,7 @@ export default function SettingsPage() {
         method: "DELETE",
       });
       if (res.ok) {
-        fetchUsers();
+        refreshTeam();
       }
     } catch (error) {
       console.error("Error deleting user:", error);
@@ -757,8 +768,9 @@ export default function SettingsPage() {
               Approvals
             </TabsTrigger>
           )}
-          {/* The answers the organisation's forms offer (Nov 13, 2026). */}
-          {canManageFormFields && (
+          {/* The answers the organisation's forms offer (Nov 13, 2026), and the
+              lists every event starts from. */}
+          {showFormFieldsTab && (
             <TabsTrigger value="form-fields" className="flex items-center gap-2">
               <ListChecks className="h-4 w-4" />
               Form fields
@@ -1123,13 +1135,6 @@ export default function SettingsPage() {
               )}
             </CardContent>
           </Card>
-          {/* Side by side on a wide screen (owner, Nov 18, 2026). The roles the agenda
-              offers, and what each does in the speaker emails, sit beside the types
-              every new event starts with. */}
-          <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
-            <NewEventDefaultsCard readOnly={!canEditOrg} />
-            <SessionRolesCard readOnly={!canEditOrg} />
-          </div>
         </TabsContent>
 
         {/* Team Members, then Onsite / Temp Staff (per-event registration-desk
@@ -1504,7 +1509,7 @@ export default function SettingsPage() {
               </Table>
             </CardContent>
           </Card>
-          {canManageOnsiteStaff && <OnsiteStaffCard />}
+          {canManageOnsiteStaff && <OnsiteStaffCard onChanged={fetchUsers} />}
         </TabsContent>
 
         {isSuperAdmin && rolesTabEnabled && (
@@ -1523,14 +1528,25 @@ export default function SettingsPage() {
           </TabsContent>
         )}
 
-        {canManageFormFields && (
+        {showFormFieldsTab && (
           <TabsContent value="form-fields">
-            <FieldSwitchesCard />
-            {/* Role and Specialty side by side, each with its name and its answers: from a wide
-                screen up, because an answer row needs room for its name beside its four buttons. */}
-            <div className="grid gap-6 xl:grid-cols-2 items-start">
-              <RoleAnswersCard />
-              <FormFieldsCard />
+            {canManageFormFields && (
+              <>
+                <FieldSwitchesCard />
+                {/* Role and Specialty side by side, each with its name and its answers: from a wide
+                    screen up, because an answer row needs room for its name beside its four buttons. */}
+                <div className="grid gap-6 xl:grid-cols-2 items-start">
+                  <RoleAnswersCard />
+                  <FormFieldsCard />
+                </div>
+              </>
+            )}
+            {/* From General (owner, Dec 3, 2026). Side by side on a wide screen (owner,
+                Nov 18, 2026): the roles the agenda offers, and what each does in the
+                speaker emails, beside the types every new event starts with. */}
+            <div className={`grid grid-cols-1 gap-6 xl:grid-cols-2 ${canManageFormFields ? "mt-6" : ""}`}>
+              <NewEventDefaultsCard readOnly={!canEditOrg} />
+              <SessionRolesCard readOnly={!canEditOrg} />
             </div>
           </TabsContent>
         )}

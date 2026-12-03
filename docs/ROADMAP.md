@@ -59,6 +59,16 @@ From the review of `{{profileFormAsks}}` (7e65e2ddb, Dec 1, 2026):
 10. **LOW: the email's list names "presentation" where the server has presentation uploads switched off.** The form drops that item when `presentationsAvailable()` is false (`speaker-form/[token]/route.ts`); the list (`buildSpeakerEmailContext`, and the speaker page's own send before it) does not, so the email asks for an item the form does not show. Production has uploads on. Fix: one helper (asked items less an unavailable presentation) for the form route, the dedicated send and the context.
 11. **LOW: a block token typed into a subject line, or placed in a saved template's TEXT part, goes out as markup**: `{{profileFormAsks}}` as `<ul ...>`, as `{{presentationDetails}}` does. A copy of a built-in template is fine (its text part uses the `...Text` form). Fix: both senders pass `renderAndWrap` the text form for the subject and the text part, as the bulk pipeline does for `{{recordingBlock}}`.
 
+## Settings reorganisation: what the Dec 3 review left (recorded Dec 3, 2026): not started
+
+From the review of c282cb96a (Onsite Staff on the Team tab, two approval columns). All LOW; items 3 to 5 are older than the commit.
+
+1. **An old `?tab=onsite` link opens the top of Team**, and the Onsite card is under the whole team table (no paging), so on a long team list it is below the fold. Fix: scroll to the card when the link names it.
+2. **The two approval cards are tight between 1024 and about 1150 px with the sidebar open**: a level's Remove button wraps under its select. Nothing overflows (seen at 1040 px). `xl:grid-cols-2`, as the Form fields tab uses, would stack them sooner; the owner asked for two columns.
+3. **The user guide calls the Team tab "Users"** in about 14 places ("Settings › Users › Add User"), beside the three that now say Team.
+4. **`events.staff.assign` alone opens no page for a Base or CRM base**: the key is not in `ORG_PAGE_KEYS["/settings"]`, so a custom role holding only it is sent away from Settings; with a second Settings key the card works and the Team table above it is empty (`users.read` refused, logged on every visit).
+5. **The "assigned events" warning on a role points at the Onsite card**, which takes ONSITE accounts only: a holder on another base cannot be assigned there.
+
 ## Select by IDs on the Speakers card: what the Dec 1 review left (recorded Dec 1, 2026): not started
 
 From the review of 2a1a10dcb. All LOW; items 2 to 5 are older than the commit.

@@ -255,7 +255,7 @@ async function findFreeSlug(organizationId: string, baseSlug: string): Promise<s
 
 /**
  * Default email templates, and the organisation's own starting registration
- * types (Settings → General; none when it has no list), each with the
+ * types (Settings → Form fields; none when it has no list), each with the
  * DEFAULT_TIER_NAMES pricing tiers, inactive. The Email Templates page also
  * backfills missing templates on first open, so a failed template seed
  * self-heals; registration types do not.
