@@ -483,7 +483,7 @@ export const PERMISSION_CATALOGUE: readonly PermissionDescriptor[] = [
   app("events.clone", "Events", "Clone events", "Copy an event with its setup into a new one.", E),
   app("events.export", "Events", "Export a whole event", "Download every area of an event, attendee details and money included, as one ZIP.", ES),
   app("events.settings", "Events", "Event settings and content", "Settings, Content and Readiness: sender, tax and bank details, terms, webinar and Zoom settings.", E),
-  app("events.staff.assign", "Events", "Onsite staff", "Create temporary desk accounts and assign them to events (the Onsite Staff tab)."),
+  app("events.staff.assign", "Events", "Onsite staff", "Create temporary desk accounts and assign them to events (the Onsite staff card on the Team tab)."),
 
   // ── Registrations ──
   app("registrations.read", "Registrations", "See registrations", "Open the registrations list and a registration's details and activity.", E),

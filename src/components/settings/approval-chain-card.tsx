@@ -87,7 +87,8 @@ export function ApprovalChainCard() {
   });
 
   return (
-    <div className="space-y-6">
+    // Side by side on a wide screen, each card its own height (owner, Dec 3, 2026).
+    <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
       <Card className="overflow-hidden pt-0">
         <CardHeader className="border-b bg-gradient-to-r from-primary/10 via-primary/5 to-transparent pt-6 pb-5">
           <CardTitle className="flex items-center gap-2">

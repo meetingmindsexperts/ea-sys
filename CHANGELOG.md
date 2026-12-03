@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Settings: Onsite Staff sits on the Team tab, and the two approval cards sit side by side (December 3, 2026)
+
+Owner: "I am thinking to reorganize settings in organizations, to start combine Team and onsite staff into one tab for now", and "In approvals, make them 2 col layout instead of one below another". The first step of a reorganisation of the organisation's Settings.
+
+The Onsite Staff tab is gone: its card (Onsite / Temp Staff) is now under Team Members on the Team tab, for the same people as before (`events.staff.assign`). A link to the old tab (`?tab=onsite`) opens Team. On the Approvals tab the spend request chain and the budget approver are two columns from 1024 px wide, each its own height, and one below the other on a narrower screen. The Roles page's two pointers to the old tab and the user guide's three name the Team tab.
+
 ### Accounts: a password reset confirms the email address (December 3, 2026)
 
 Owner: "password reset should auto confirm email address". Measured on production over 30 days first: 244 confirmation emails went to 217 people, 102 of them never confirmed, the confirm page's password box refused 54 times, and 8 people reset their password and were then sent a second email to confirm the same address.

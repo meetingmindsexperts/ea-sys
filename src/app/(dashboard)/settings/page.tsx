@@ -276,12 +276,15 @@ export default function SettingsPage() {
   // ?tab=integrations), but only one this person can see: anything else,
   // including a tab whose permission is still loading, shows General.
   const searchParams = useSearchParams();
-  const [tab, setTab] = useState(() => searchParams.get("tab") ?? "general");
+  // Onsite Staff sits on the Team tab since Dec 3, 2026: an old ?tab=onsite link lands there.
+  const [tab, setTab] = useState(() => {
+    const named = searchParams.get("tab") ?? "general";
+    return named === "onsite" ? "team" : named;
+  });
   const visibleTabs = new Set<string>(["general", "team"]);
   if (canEditOrg) visibleTabs.add("catalogue");
   if (isSuperAdmin && rolesTabEnabled) visibleTabs.add("roles");
   if (isSuperAdmin && procurementEnabled) visibleTabs.add("approvals");
-  if (canManageOnsiteStaff) visibleTabs.add("onsite");
   if (canManageFormFields) visibleTabs.add("form-fields");
   if (canManageBilling) visibleTabs.add("billing");
   if (canUseIntegrations) visibleTabs.add("integrations");
@@ -754,12 +757,6 @@ export default function SettingsPage() {
               Approvals
             </TabsTrigger>
           )}
-          {canManageOnsiteStaff && (
-            <TabsTrigger value="onsite" className="flex items-center gap-2">
-              <CalendarClock className="h-4 w-4" />
-              Onsite Staff
-            </TabsTrigger>
-          )}
           {/* The answers the organisation's forms offer (Nov 13, 2026). */}
           {canManageFormFields && (
             <TabsTrigger value="form-fields" className="flex items-center gap-2">
@@ -1135,8 +1132,9 @@ export default function SettingsPage() {
           </div>
         </TabsContent>
 
-        {/* Team Members */}
-        <TabsContent value="team">
+        {/* Team Members, then Onsite / Temp Staff (per-event registration-desk
+            staff) for those who may manage it: one tab since Dec 3, 2026. */}
+        <TabsContent value="team" className="space-y-6">
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -1506,6 +1504,7 @@ export default function SettingsPage() {
               </Table>
             </CardContent>
           </Card>
+          {canManageOnsiteStaff && <OnsiteStaffCard />}
         </TabsContent>
 
         {isSuperAdmin && rolesTabEnabled && (
@@ -1521,13 +1520,6 @@ export default function SettingsPage() {
         {isSuperAdmin && procurementEnabled && (
           <TabsContent value="approvals">
             <ApprovalChainCard />
-          </TabsContent>
-        )}
-
-        {/* Onsite / Temp Staff (per-event registration-desk staff) */}
-        {canManageOnsiteStaff && (
-          <TabsContent value="onsite">
-            <OnsiteStaffCard />
           </TabsContent>
         )}
 

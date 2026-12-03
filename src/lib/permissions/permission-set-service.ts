@@ -1007,7 +1007,7 @@ export async function readHolderWarnings(
   if (grants.some((g) => g.scope === "ASSIGNED") && holders.every((h) => h.user._count.eventStaffAssignments === 0)) {
     warnings.push({
       code: "ASSIGNED_NOBODY",
-      message: `Nobody holding this role is assigned to an event yet, so its "assigned events" permissions do nothing until someone is (Settings, Onsite Staff).`,
+      message: `Nobody holding this role is assigned to an event yet, so its "assigned events" permissions do nothing until someone is (Settings, Team, Onsite staff).`,
     });
   }
 
